@@ -3737,6 +3737,19 @@ now moves a frame a second a step (it was five, so 59 could not be had).
   sky came within 50. Checked on an RTX 4090 (driver 621.47) with DLSS Ray Reconstruction, the same
   scripted run before and after (`--stage HomeCenterGalaxy:1 --place 30900,4250,36050@f2440`): the
   shadow at frames 2572 and 2595 each time, and at none.
+- *A model that is mirrored is a stand-in reflection only if it is drawn as one*: the game draws Mario
+  upside down under Cosmic Cove's ice, his depth and then his colour added over it, and those draws are
+  left out, as the light traced reflects him for real. They were told by their matrices alone, all of
+  which mirror, but so do Mario's own as he slides down a wall on one side (the game turns him inside
+  out to have him do it with the other hand): he was gone until he kicked off or let go, which the
+  passes of 18 and 19 December did not come upon. What is drawn solid, or leaves his shape in the
+  framebuffer's alpha for his shadow, is drawn now (`drawn_as_reflection` in renderer.rs). Checked on an
+  RTX 4090 with Ray Reconstruction, in wall jumps off the red crate of Puzzle Plank
+  (`HomeCenterGalaxy`, about 31556,35684 across): gone for the whole slide (10 to 13 frames) in 3 of 4
+  kicks before, there in all 4 after, in the poses raster shows; and on Cosmic Cove's ice (scenario 2)
+  the stand-ins are hidden as before. Shiverburn's boss draws none on its ice. Not looked at:
+  Shiverburn's two skating planets (put at their places at the start of a star, Mario falls: they are
+  not there yet).
 - *What is seen through and the game's glows are in the scene too*: grass cards, leaves, smoke,
   particles and water let the light through as much as what is behind them shows through them
   (what their alpha leaves, and their colour in the rest, as the console blends them: a dark
