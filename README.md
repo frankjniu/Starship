@@ -1,5 +1,7 @@
 # FaceShip
 
+Development Discord: https://discord.gg/sQvGqyXDn9
+
 A static recompilation, in Rust, of a Wii game, Super Mario Galaxy 2, from your own copy of its
 disc: the North American, European, Japanese or Asian version (see
 [The game's versions](#the-games-versions)), with a Vulkan renderer and its own launcher. Every PowerPC function in the game's executable is
