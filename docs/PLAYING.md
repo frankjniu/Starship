@@ -2,10 +2,38 @@
 
 Back to the [README](../README.md).
 
+## Trying the 1.1.5 changes
+
+- **Low power** in Graphics selects 720p, 60 FPS, one sample and ordinary filtering.
+  It switches off HD textures, upscaling, frame generation, interpolation, sharpening,
+  stereo, low latency and path tracing. Try it after a GPU reset. Other quality presets
+  only change resolution, sampling, filtering and HD textures. Reenable other options
+  individually. Choosing a preset does not delete your HD pack.
+- **Side-by-side 3D** in Graphics is experimental. Select half side-by-side on the TV.
+  Use 8-bit SDR and turn off sharpening, upscaling, frame generation, VR and path tracing.
+  The two views cost extra GPU time. The interface stays at screen depth.
+- **Green sky for chroma key** replaces detected camera-centred sky geometry with green for
+  an external compositor. It cannot identify every backdrop. FaceShip does not use room cameras.
+- In **Immersive**, set World size independently and turn on **Aim around you** to turn
+  the picking plane with your head in gameplay. Targets must still be in that plane's view.
+  **Automatic camera motion** at 0% keeps tracking your position while holding the base
+  orientation. It resets on large jumps. Cutscenes may still move the camera.
+- **Physical remote speaker** is opt-in for a real Wii Remote connected through native HID.
+  The [speaker protocol](https://www.wiibrew.org/wiki/Wii_Remote#Speaker) needs a two-way
+  connection. If a Bluetooth adapter does not pass audio or the speaker is quiet, switch
+  it off for the usual audio path. Start at a low volume.
+- To convert a small list of [Gecko direct writes](https://wiigeckocodes.github.io/codetypedocumentation.html),
+  run `sb4 gecko SB4P01 codes.txt new-mod` using the exact ID for your game and two eight-digit
+  hexadecimal words per line. Pick a new folder in your mods directory and enable its
+  Riivolution choice. Only use trusted lists for your version. These writes run once at
+  startup. Types 00 through 07 are limited to MEM1. Conditional, repeated per-frame,
+  pointer and injected-code programs are unsupported. The tool checks the whole list
+  before creating a folder. It cannot tell whether the addresses are right for your game.
+
 ## What it does
 
 - **The whole game.** Every one of the 250 missions and the eight world maps has been visited on
-  Windows, with the game's music and sound (the Wii Remote speaker's sounds come from the PC's
+  Windows, with the game's music and sound (the Wii Remote speaker's sounds default to the PC's
   speakers), its languages (the North American disc's English, French and Spanish; see
   [The game's versions](INSTALLING.md#the-games-versions) for the others) and its saves.
 - **Any screen.** Any aspect ratio (16:9, 21:9, 32:9 or custom) with the 3D view widened, not

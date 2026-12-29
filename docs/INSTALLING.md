@@ -83,7 +83,11 @@ or Documents folder, and start it:
   instead. It is an AppImage, which runs in place through the system's FUSE; where there is none,
   start it from a terminal with `--appimage-extract-and-run` after its name.
   On a Steam Deck, do this in Desktop Mode (Steam button, Power, Switch to Desktop). Playing in
-  Game Mode has not been tried.
+  Game Mode still needs device testing. For a library mismatch that happens only inside
+  Steam, try adding `tools/steam-native.sh` from your built checkout as a non-Steam game.
+  Leave Proton off. This optional entry point clears the inherited Linux library search
+  path and preloads for the launcher and its children. The Steam overlay can be unavailable.
+  To go back, start the normal launcher directly.
 - **macOS:** the download is a zip with one app in it, `FaceShip Setup`. Safari unpacks it by
   itself; otherwise double-click the zip. Then double-click `FaceShip Setup`. It is not signed
   with an Apple developer account, so the first time macOS says it could not verify it and

@@ -2,6 +2,32 @@
 
 Back to the [README](../README.md).
 
+## Optional setup and recovery in 1.1.5
+
+**Windows.** Start setup from an already configured MSVC environment to reuse a local
+toolchain. Use absolute directories. PATH must contain one directory with `cl.exe`,
+`link.exe` and `lib.exe`. LIB must provide `kernel32.lib`, `libcmt.lib` and `ucrt.lib`,
+and INCLUDE must provide `windows.h` and `stdio.h`. The tools must match your target.
+These checks avoid asking for a second installation. FaceShip does not bundle Microsoft's
+compiler, SDK or licences.
+
+**HD pack.** For repeated graphics driver timeouts, set `SB4_HD_TILE=128` before starting
+the build. Use `64` for smaller dispatches in full precision. Smaller work units can be
+slower. The supervisor keeps completed work and stops retrying the smallest size when
+successive attempts fail to report more completed textures. Ordinary updates skip a
+disabled pack during automatic installs. Check the HD choice separately on manual updates.
+
+**Linux.** Prefer a matched FidelityFX 2.x Vulkan pair in `hd/kits/fsr/sdk2`. The loader
+and upscaler can also be beside `sb4-game` in the installed folder or `game/target/release`.
+Both libraries must be from a trusted build and in the same folder. A partial pair cannot
+replace the existing 1.x kit. Library detection alone cannot verify GPU or driver support.
+
+**Movement reports.** To investigate a clipping report on a local build, run
+`sb4-game --no-mods --trace-mario 1-18000` and reproduce the movement within the capture.
+The trace records position, simulation tick and per-tick displacement on standard error.
+Include the game ID, scenario, movement direction, start position, frame cap, and the trace
+just before and after the first unexpected displacement. Avoid sharing disc or save data.
+
 ## Building
 
 Windows (or macOS: see [macOS](#macos); or x86-64 Linux: see
@@ -75,7 +101,7 @@ libraries. Setup does not fetch them.
 A complete pair takes priority over the older kit. An incomplete pair is ignored. Seeing FSR 4
 in the menu confirms file detection. Actual support depends on the provider, card and driver.
 Check the game log to see which upscaler started. To return to the old kit, move the pair out
-of `sdk2` with the game closed.
+of `sdk2` and away from `sb4-game` with the game closed.
 
 If the checkout is deep, the Windows linker can fail with `LNK1104` (paths over 260 characters):
 `sb4 build` then points cargo's intermediate files at a short folder itself, and says when the

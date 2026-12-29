@@ -32,6 +32,13 @@ touched in a menu; a finger drawn along picks up Star Bits without shooting any.
 **Settings, Controls, Touch screen** changes how large they are and how well they are seen, keeps them
 there, or takes them away.
 
+## Compatibility in the 1.1.5 draft
+
+Gameplay needs Vulkan 1.3. The OpenGL ES requirement in the app manifest does not enable an OpenGL game renderer.
+The single-source blend fallback is intended for devices without dual-source blending,
+including some Mali devices. Startup and transparency still need testing on hardware.
+The APK cannot compile a disc on the phone. A desktop-built bundle is still required.
+
 ## What you need to play
 
 Two things go on the device:

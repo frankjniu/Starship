@@ -5,6 +5,20 @@ Europe's `SB4P01`, Japan's `SB4J01`, Asia's `SB4W01`: see "The game's versions")
 or extracted. North America's disc's internal name is `SUPER MARIO GALAXY MORE`. Everything is
 written in Rust.
 
+## 1.1.5 release checks
+
+Keep this version in draft until the distribution builds have been assembled and checked.
+Test the new settings first with defaults, then independently. On a 3D television verify
+eye order, overlays, resize and mono fallback. Test sky keying on a sky and a menu. On
+OpenXR check a rearward target after turning, camera motion at 0%, recentering and leaving
+Immersive. Try the remote speaker with and without the extension and unplug during audio.
+Compare the same lava and point-light scenes with tracing on and off. Run a normal and
+a small-tile HD build, interrupt one, resume it, then update with the pack disabled.
+
+The Android-only build and OpenGL gameplay request remains open. For the Freezy Flake
+collision report, compare unmodified play with a movement trace around the same stair.
+Avoid applying position corrections until the first divergent tick is understood.
+
 ## Maintenance verification
 
 The desktop launcher and game share the mods directory recorded in the settings. Regression
