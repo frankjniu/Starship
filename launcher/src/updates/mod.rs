@@ -375,13 +375,13 @@ impl Updates {
         Some(own.unwrap_or(chosen))
     }
 
-    fn start_install(&mut self, settings: &sb4_settings::Settings, resume: Option<Saved>, settings_path: &Path) {
+    fn start_install(&mut self, settings: &sb4_settings::Settings, resume: Option<Saved>, settings_path: &Path, automatic: bool) {
         let Ok(dir) = self.checkout.clone() else { return };
         if self.busy() {
             return;
         }
         self.reread_choices();
-        let (choices, wanted) = (self.choices, self.wanted());
+        let (choices, wanted) = update_parts(self.choices, self.wanted(), automatic, settings.graphics.hd_textures);
         let plan = if self.by_setup {
             Ok(Plan::for_copy(&dir, settings_path, &choices, &wanted, Updates::game_for_copy(&dir, settings).as_deref()))
         } else {
@@ -532,6 +532,17 @@ impl Updates {
     }
 }
 
+/// A startup update should not spend hours making textures the player has
+/// switched off. Pass --no-hd explicitly so setup cannot infer a build from a
+/// partial pack. Leave a manual update under the Updates screen's control.
+fn update_parts(mut choices: Choices, mut wanted: Wanted, automatic: bool, hd_enabled: bool) -> (Choices, Wanted) {
+    if automatic && !hd_enabled && wanted.hd {
+        choices.hd = Some(false);
+        wanted.hd = false;
+    }
+    (choices, wanted)
+}
+
 impl State {
     /// Looks after updating once a frame: takes in what the threads said, starts what was asked
     /// for (a check, an update, going back), checks by itself at the start and installs what it
@@ -540,16 +551,14 @@ impl State {
     /// the middle of something.
     pub fn tick_updates(&mut self, now: f64, scripted: bool, busy_input: bool) {
         self.tick_change(now);
-        let settings = self.settings.clone();
-        let settings_path = self.settings_path.clone();
         // A pack being made or taken away holds the folders an update builds in and swaps.
         let pack_busy = self.hd.busy();
         let u = &mut self.updates;
-        u.take_messages(settings.updates.follow);
+        u.take_messages(self.settings.updates.follow);
         if !u.started && !scripted {
             u.started = true;
             u.read_installed();
-            if settings.updates.check_at_start && u.can_update() && u.idle() && !matches!(u.status, Status::Interrupted(_)) {
+            if self.settings.updates.check_at_start && u.can_update() && u.idle() && !matches!(u.status, Status::Interrupted(_)) {
                 u.want_check = true;
             }
         }
@@ -557,10 +566,12 @@ impl State {
         // found would take its place.
         let settled = u.broken_off().is_none() && !matches!(u.status, Status::Done(_));
         if std::mem::take(&mut u.want_check) && u.idle() && u.can_update() && settled {
-            u.start_check(&settings);
+            u.start_check(&self.settings);
         }
+        // A manual update follows the choices shown on the Updates screen.
+        let automatic = !u.want_install;
         // Found something, and allowed to install it by itself.
-        if settings.updates.install_by_itself && u.idle() && !pack_busy && matches!(&u.status, Status::Checked(_)) && u.available() && !scripted && (u.by_setup || settings.game.extracted_dir.is_some()) && !u.installed_before {
+        if self.settings.updates.install_by_itself && u.idle() && !pack_busy && matches!(&u.status, Status::Checked(_)) && u.available() && !scripted && (u.by_setup || self.settings.game.extracted_dir.is_some()) && !u.installed_before {
             u.want_install = true;
         }
         if pack_busy && u.want_install {
@@ -570,7 +581,7 @@ impl State {
         let u = &mut self.updates;
         if std::mem::take(&mut u.want_install) && u.idle() && u.can_update() {
             let resume = u.broken_off().cloned();
-            u.start_install(&settings, resume, &settings_path);
+            u.start_install(&self.settings, resume, &self.settings_path, automatic);
         }
         if std::mem::take(&mut u.want_undo) && u.idle() {
             u.start_undo();
@@ -590,7 +601,7 @@ impl State {
             || self.hd.busy()
             || self.updates.ask_quit;
         let u = &mut self.updates;
-        if ready && settings.updates.install_by_itself && !u.restart_stopped && !scripted {
+        if ready && self.settings.updates.install_by_itself && !u.restart_stopped && !scripted {
             match u.restart_at {
                 None if !in_the_middle => u.restart_at = Some(now + RESTART_SECONDS),
                 Some(_) if in_the_middle => u.restart_at = None,
@@ -924,6 +935,21 @@ mod tests {
         assert_eq!(state.updates.installed.as_ref().unwrap().commit, first, "what is installed is read anew");
         state.updates.failed(Failure { error: UpdateError::NoNetwork, back: Back::NotNeeded });
         assert!(state.updates.broken_off().is_none(), "gone back from: no longer on record");
+    }
+
+    #[test]
+    fn automatic_updates_skip_disabled_textures_even_with_a_partial_pack() {
+        for hd in [Some(true), None] {
+            let choices = Choices { hd, fsr: Some(true), ..Default::default() };
+            let wanted = Wanted { hd: true, fsr: true, ..Default::default() };
+            let (skip, building) = update_parts(choices, wanted, true, false);
+            assert_eq!(skip.hd, Some(false));
+            assert!(!building.hd && building.fsr);
+            let plan = Plan::for_copy(Path::new("test"), Path::new("settings.toml"), &skip, &building, None);
+            assert!(plan.no_hd && plan.commands[0].args.iter().any(|a| a == "--no-hd"));
+            assert_eq!(update_parts(choices, wanted, false, false), (choices, wanted));
+            assert_eq!(update_parts(choices, wanted, true, true), (choices, wanted));
+        }
     }
 
     #[test]
