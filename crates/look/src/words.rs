@@ -690,9 +690,9 @@ pub const WORDS: &[(&str, &str, &str)] = &[
         "Crearlo lleva {}, unos {} de espacio en el disco, y descarga {} modelos ({}).",
     ),
     (
-        "about 50 minutes on a fast graphics card, much longer on a slow one",
-        "environ 50 minutes sur une carte graphique rapide, bien plus sur une lente",
-        "unos 50 minutos con una tarjeta gráfica rápida, mucho más con una lenta",
+        "about 50 minutes on a fast graphics card and possibly hours on Steam Deck",
+        "environ 50 minutes sur une carte graphique rapide et parfois plusieurs heures sur Steam Deck",
+        "unos 50 minutos con una tarjeta gráfica rápida y hasta varias horas en Steam Deck",
     ),
     ("Stopping...", "Arrêt en cours...", "Deteniendo..."),
     (
@@ -2889,9 +2889,9 @@ pub const WORDS: &[(&str, &str, &str)] = &[
         "La memoria de la tarjeta gráfica se agotó mientras se creaban las texturas, incluso con los trozos de trabajo más pequeños. Cierra los demás programas que usan la tarjeta gráfica y vuelve a intentarlo: lo que ya está hecho se conserva.",
     ),
     (
-        "it upscales every texture on the graphics card: about 50 minutes on a fast card and much longer on a slow one, and it goes on where it stopped if it is interrupted",
-        "il agrandit chaque texture sur la carte graphique, en 50 minutes environ sur une carte rapide et bien plus sur une lente, et il reprend où il s'est arrêté s'il est interrompu",
-        "amplía cada textura en la tarjeta gráfica, en unos 50 minutos con una rápida y mucho más con una lenta, y sigue donde se detuvo si se interrumpe",
+        "it upscales every texture on the GPU. This takes about 50 minutes on a fast card and can take hours on Steam Deck. An interrupted build resumes where it stopped",
+        "il agrandit chaque texture sur la carte graphique. Compte environ 50 minutes sur une carte rapide et parfois plusieurs heures sur Steam Deck. Si la création est interrompue, elle reprend là où elle s’est arrêtée",
+        "amplía cada textura en la tarjeta gráfica. Tarda unos 50 minutos con una tarjeta rápida y puede tardar horas en Steam Deck. Si se interrumpe, continúa donde se detuvo",
     ),
     (
         "DLSS upscaling with Ray Reconstruction (the path tracer's denoiser), frame generation and Reflex",

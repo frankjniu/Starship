@@ -86,10 +86,10 @@ pub const DLSS_GIVES: &str = if cfg!(windows) {
 };
 
 /// How long the HD texture pack takes, in a few words.
-pub const HD_TIME_SHORT: &str = "about 50 minutes on a fast graphics card, much longer on a slow one";
+pub const HD_TIME_SHORT: &str = "about 50 minutes on a fast graphics card and possibly hours on Steam Deck";
 
 /// How long the HD texture pack takes, as a player is told before choosing it.
-pub const HD_TIME: &str = "it upscales every texture on the graphics card: about 50 minutes on a fast card and much longer on a slow one, and it goes on where it stopped if it is interrupted";
+pub const HD_TIME: &str = "it upscales every texture on the GPU. This takes about 50 minutes on a fast card and can take hours on Steam Deck. An interrupted build resumes where it stopped";
 
 /// What the player has chosen, part by part: `None` is not chosen yet.
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]

@@ -73,7 +73,7 @@ USAGE:
                                                   downloaded and put beside the game), and the
                                                   launcher is put in the desktop's app menu (not
                                                   with --no-desktop).
-                                                  The HD pack (about 50 minutes on a fast graphics card)
+                                                  The HD pack (about 50 min on a fast GPU, hours on Deck)
                                                   and each kit (NVIDIA DLSS with Ray Reconstruction,
                                                   276 MB; AMD FSR; Intel XeSS) are the player's choice:
                                                   give it as above, or answer once when asked on a

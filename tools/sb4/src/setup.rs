@@ -209,7 +209,7 @@ pub fn run(args: &Args, alone: bool) -> AnyResult<()> {
         "This builds FaceShip on this PC from your own copy of the game: nothing of the game is downloaded, and \
          everything stays in one folder. Rust, the build's libraries and any optional parts you choose come from the \
          internet. The questions come first; then it works on its own, for about 15 minutes the first time (longer if \
-         Rust or the build tools are installed first, and about 50 minutes more for the HD texture pack).",
+         Rust or the build tools are installed first). The optional HD pack takes about 50 minutes on a fast GPU and can take hours on Steam Deck.",
     );
     if alone && !ask.can {
         say("Nobody can answer questions here, so every question takes its default, and nothing is installed.");

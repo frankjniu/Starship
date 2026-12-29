@@ -825,7 +825,7 @@ impl Setup {
         card(ui, "Extras", |ui| {
             let mut wanted = self.wanted;
             ui.checkbox(&mut wanted.hd, "HD texture pack").on_hover_text(format!("{}.", capital(sb4_hd::choices::HD_TIME)));
-            ui.add(egui::Label::new(RichText::new("Sharper textures, made on your graphics card: about 50 minutes more on a fast one.").small().color(DIM)).wrap());
+            ui.add(egui::Label::new(RichText::new("Sharper textures take about 50 minutes on a fast graphics card and can take hours on Steam Deck. You can add them later.").small().color(DIM)).wrap());
             ui.horizontal_wrapped(|ui| {
                 if build::kit_here(Part::Dlss) {
                     ui.checkbox(&mut wanted.dlss, "NVIDIA DLSS").on_hover_text(sb4_hd::choices::DLSS_NOTICE);
