@@ -1713,6 +1713,42 @@ fn vswhere(requires: Option<&str>, property: &str) -> Option<String> {
 #[cfg(windows)]
 fn msvc_found() -> bool {
     vswhere(Some("Microsoft.VisualStudio.Component.VC.Tools.x86.x64"), "installationPath").is_some()
+        || prepared_msvc(&std::env::var_os("PATH").unwrap_or_default(), &std::env::var_os("LIB").unwrap_or_default(),
+                         &std::env::var_os("INCLUDE").unwrap_or_default())
+}
+
+/// Accept an existing developer environment, including a portable installation.
+/// Leave tool selection to the configured build environment. Never execute
+/// programs as a probe or take relative search entries as proof of installation.
+#[cfg(windows)]
+fn prepared_msvc(path: &std::ffi::OsStr, lib: &std::ffi::OsStr, include: &std::ffi::OsStr) -> bool {
+    let contains = |paths: &std::ffi::OsStr, file: &str| {
+        std::env::split_paths(paths).any(|dir| dir.is_absolute() && dir.join(file).is_file())
+    };
+    std::env::split_paths(path).any(|dir| {
+        dir.is_absolute() && ["cl.exe", "link.exe", "lib.exe"].iter().all(|file| dir.join(file).is_file())
+    }) && ["kernel32.lib", "libcmt.lib", "ucrt.lib"].iter().all(|file| contains(lib, file))
+       && ["windows.h", "stdio.h"].iter().all(|file| contains(include, file))
+}
+
+#[cfg(all(windows, test))]
+#[test]
+fn portable_tools_require_a_complete_compiler_and_sdk() {
+    let dir = std::env::temp_dir().join(format!("sb4-msvc-env-{}", std::process::id()));
+    let sdk = dir.join("Windows SDK");
+    std::fs::create_dir_all(&sdk).unwrap();
+    for file in ["cl.exe", "link.exe", "lib.exe", "libcmt.lib"] {
+        std::fs::write(dir.join(file), []).unwrap();
+    }
+    let paths = std::env::join_paths([&dir, &sdk]).unwrap();
+    assert!(!prepared_msvc(&paths, &paths, &paths));
+    for file in ["kernel32.lib", "ucrt.lib", "stdio.h", "windows.h"] {
+        std::fs::write(sdk.join(file), []).unwrap();
+    }
+    assert!(prepared_msvc(&paths, &paths, &paths));
+    assert!(!prepared_msvc(std::ffi::OsStr::new("."), &paths, &paths));
+    assert!(!prepared_msvc(&paths, sdk.as_os_str(), &paths));
+    let _ = std::fs::remove_dir_all(dir);
 }
 
 /// What to do where setup could not install the C++ tools. (The page this named,

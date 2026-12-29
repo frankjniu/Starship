@@ -710,7 +710,7 @@ fn kits_dir() -> Option<PathBuf> {
         checkout_game_dir().and_then(|game| Some(sb4_hd::kits_dir_in_checkout(game.parent()?))),
         std::env::current_exe().ok().and_then(|exe| Some(sb4_hd::kits_dir_in_checkout(exe.parent()?))),
     ];
-    places.into_iter().flatten().find(|dir| dir.is_dir())
+    places.into_iter().flatten().find(|dir| dir.is_dir() || (cfg!(target_os = "linux") && sb4_hd::modular_fsr(dir).is_some()))
 }
 
 /// The console's internal storage (saves): `--nand`, else for a program in an app bundle the

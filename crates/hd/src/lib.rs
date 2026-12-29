@@ -168,7 +168,21 @@ pub const FSR_LINUX_LIBRARY: &str = "libamd_fidelityfx_vk.so";
 /// upscaler must both be present. A bare provider is not a loader. Use a
 /// separate folder so setting up the legacy kit never mixes the two ABIs.
 pub fn modular_fsr(kits: &Path) -> Option<PathBuf> {
-    let dir = kits.join("fsr").join("sdk2");
+    if let Some(loader) = fsr_pair(&kits.join("fsr/sdk2")) {
+        return Some(loader);
+    }
+    // Check only a known installation or checkout, never the working directory.
+    let root = kits.parent()?.parent()?;
+    if !kits.ends_with("hd/kits") || !root.is_absolute() {
+        return None;
+    }
+    let release = root.join("game/target/release");
+    [root, release.as_path()].into_iter()
+        .filter(|dir| dir.join("sb4-game").is_file())
+        .find_map(fsr_pair)
+}
+
+fn fsr_pair(dir: &Path) -> Option<PathBuf> {
     let first = |names: [&str; 2]| names.into_iter().map(|name| dir.join(name)).find(|file| file.is_file());
     first(["amd_fidelityfx_upscaler_vk.so", "libamd_fidelityfx_upscaler_vk.so"])?;
     first(["libamd_fidelityfx_loader_vk.so", "amd_fidelityfx_loader_vk.so"])
@@ -333,6 +347,22 @@ mod tests {
         std::fs::write(pack.join(MANIFEST), manifest.to_text()).unwrap();
         assert!(is_wanted(&checkout));
         let _ = std::fs::remove_dir_all(&checkout);
+    }
+
+    #[test]
+    fn modular_libraries_can_live_beside_the_built_game_only_as_a_pair() {
+        let root = std::env::temp_dir().join(format!("sb4-adjacent-fsr-{}", std::process::id()));
+        let kits = kits_dir_in_checkout(&root);
+        let release = root.join("game/target/release");
+        std::fs::create_dir_all(&release).unwrap();
+        let loader = release.join("libamd_fidelityfx_loader_vk.so");
+        std::fs::write(&loader, []).unwrap();
+        std::fs::write(root.join("libamd_fidelityfx_upscaler_vk.so"), []).unwrap();
+        std::fs::write(release.join("sb4-game"), []).unwrap();
+        assert!(modular_fsr(&kits).is_none());
+        std::fs::write(release.join("libamd_fidelityfx_upscaler_vk.so"), []).unwrap();
+        assert_eq!(modular_fsr(&kits), Some(loader));
+        let _ = std::fs::remove_dir_all(root);
     }
 
     #[test]

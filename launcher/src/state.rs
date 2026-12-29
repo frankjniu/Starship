@@ -459,7 +459,7 @@ pub fn find_kits(launcher_dir: &std::path::Path) -> Option<PathBuf> {
         .into_iter()
         .flatten()
         .map(sb4_hd::kits_dir_in_checkout)
-        .find(|dir| dir.is_dir())
+        .find(|dir| dir.is_dir() || (cfg!(target_os = "linux") && sb4_hd::modular_fsr(dir).is_some()))
 }
 
 /// In a development checkout, the folder the tools extract the disc into (`extracted/` at the
