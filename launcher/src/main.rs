@@ -343,8 +343,7 @@ fn run() -> Result<(), String> {
 /// Whether the launcher failed because the graphics card was taken from it: a driver that was
 /// installed or reset takes it from every program, and wgpu ends the program there.
 fn lost_the_card(why: &str) -> bool {
-    let why = why.to_ascii_lowercase();
-    why.contains("device is lost") || why.contains("device lost")
+    sb4_hd::device_lost(why)
 }
 
 /// Tells Windows that this program draws at each screen's own scaling, before anything is asked

@@ -26,6 +26,7 @@ mod weights;
 #[allow(unsafe_code)] // An empty block: it only names the library to link.
 unsafe extern "C" {}
 
+use sb4_hd::device_lost;
 use burn::tensor::{Device, DeviceKind, Tensor, TensorData};
 use std::io::{BufRead, Write};
 use std::path::Path;
@@ -154,12 +155,6 @@ const WORKED: std::time::Duration = std::time::Duration::from_secs(30);
 /// How long the driver is given to finish its reset before the next try.
 const AFTER_RESET: std::time::Duration = std::time::Duration::from_secs(3);
 
-/// Whether a line the build wrote says its graphics device was lost.
-fn device_lost(line: &str) -> bool {
-    let line = line.to_ascii_lowercase();
-    ["device is lost", "device lost", "devicelost", "device_lost", "device is poisoned"].iter().any(|said| line.contains(said))
-}
-
 /// Whether a line the build wrote says its graphics card had no memory left for a piece of work.
 fn out_of_memory(line: &str) -> bool {
     let line = line.to_ascii_lowercase();
@@ -287,7 +282,7 @@ fn outcome(result: Result<(), String>) -> ExitCode {
 
 /// The GPU the networks run on: the default Vulkan device, or on macOS wgpu's (Metal), whose
 /// kernels are WGSL: Burn's Metal device, with its own MSL, failed on the first kernel on an M4
-/// (issue 21; not yet run on a Mac).
+/// (issue 21, where the wgpu path was confirmed on an M4).
 #[cfg(not(target_os = "macos"))]
 fn gpu() -> Device {
     Device::vulkan(DeviceKind::DefaultDevice)
@@ -953,6 +948,7 @@ mod supervise_tests {
     fn a_lost_device_is_known_by_what_the_build_said() {
         let said = r#"f32 output: StorageAccess(Read("The device is poisoned\nCaused by:\nUnknown: Device is lost\nBacktrace:\nNo backtrace available"))"#;
         assert!(device_lost(said));
+        assert!(device_lost("Vulkan: The logical device has been lost"));
         assert!(device_lost("error: ... ERROR_DEVICE_LOST ..."));
         assert!(!device_lost("[hd-pack] 12/3300 textures, 1.0/900.0 M texels, 1 min so far, about 2 h left"));
         assert!(!device_lost("error: no game files (sys/main.dol and files/) in x"));

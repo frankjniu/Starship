@@ -17,6 +17,30 @@ pub mod dump;
 pub mod manage;
 pub mod materials;
 
+/// Driver reset messages from Vulkan and wgpu, as seen by setup and the launcher.
+/// A caller handling many lines can pass a lowercased line without another copy.
+pub fn device_lost(message: &str) -> bool {
+    let lowercase;
+    let line = if message.bytes().any(|b| b.is_ascii_uppercase()) {
+        lowercase = message.to_ascii_lowercase();
+        &lowercase
+    } else {
+        message
+    };
+    ["device is lost", "device has been lost", "device was lost", "device lost", "devicelost", "device_lost", "device is poisoned"]
+        .iter().any(|said| line.contains(said))
+}
+
+#[test]
+fn vulkan_and_wgpu_driver_resets_are_recognized() {
+    for line in ["Vulkan: The logical device has been lost", "ERROR_DEVICE_LOST", "DeviceLost", "Device is lost", "device was lost", "The device is poisoned"] {
+        assert!(device_lost(line), "{line}");
+    }
+    for line in ["[hd-pack] 4/10 textures", "No space left on device", "out of device memory"] {
+        assert!(!device_lost(line), "{line}");
+    }
+}
+
 use std::path::{Path, PathBuf};
 
 /// The pack's own layout version; a pack built with a different one is rebuilt.
