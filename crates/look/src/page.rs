@@ -692,13 +692,18 @@ pub fn vr_page(ui: &Ui, cx: &Cx, rows: &mut Rows, page: VrPage) {
         cx,
         rows,
         "World size",
-        "vr_world_size",
-        &mut vr.world_size,
+        if vr.view == VrView::Immersive { "vr_immersive_world_size" } else { "vr_world_size" },
+        if vr.view == VrView::Immersive { &mut vr.immersive_world_size } else { &mut vr.world_size },
         (VR_WORLD_SIZE.0, VR_WORLD_SIZE.1, 0.05, 0.05),
         |v| if v >= 0.995 { "Life size".to_string() } else { format!("{:.0}% of life size", v * 100.0) },
         true,
     );
-    rows.note(ui, cx, "First person: how big the world is around you. Smaller is easier to get around in; at life size Mario is as tall as you.", color::FAINT);
+    let note = if vr.view == VrView::Immersive {
+        "Immersive keeps its own world size. A smaller world makes camera movement feel shorter."
+    } else {
+        "First person: how big the world is around you. Smaller is easier to get around in; at life size Mario is as tall as you."
+    };
+    rows.note(ui, cx, note, color::FAINT);
     slider_row(
         ui,
         cx,

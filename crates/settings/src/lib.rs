@@ -2430,6 +2430,8 @@ pub struct VrSettings {
     /// Full dive: how big the game's world is round the player, a share of life size (1: Mario
     /// as tall as a person). Smaller is calmer to move round in.
     pub world_size: f32,
+    /// Immersive has its own scale so existing players keep the original view.
+    pub immersive_world_size: f32,
 }
 
 impl Default for VrSettings {
@@ -2452,6 +2454,7 @@ impl Default for VrSettings {
             vignette: 0.4,
             two_players: false,
             world_size: 0.8,
+            immersive_world_size: 1.0,
         }
     }
 }
@@ -2511,13 +2514,14 @@ impl VrSettings {
         (2.0 * half).to_degrees()
     }
 
-    /// The game's units to the metre the player's head and hands move, in this view: full dive's
-    /// at its [`VrSettings::world_size`], life size in the others.
+    /// World scale for the current view, shared by both eyes, the hands and the pointer.
     pub fn units_per_metre(&self) -> f32 {
-        if self.view != VrView::FullDive {
-            return LIFE_SIZE_UNITS_PER_METRE;
-        }
-        let size = if self.world_size.is_finite() { self.world_size.clamp(VR_WORLD_SIZE.0, VR_WORLD_SIZE.1) } else { 1.0 };
+        let size = match self.view {
+            VrView::Theater => return LIFE_SIZE_UNITS_PER_METRE,
+            VrView::Immersive => self.immersive_world_size,
+            VrView::FullDive => self.world_size,
+        };
+        let size = if size.is_finite() { size.clamp(VR_WORLD_SIZE.0, VR_WORLD_SIZE.1) } else { 1.0 };
         LIFE_SIZE_UNITS_PER_METRE / size
     }
 
@@ -2532,6 +2536,7 @@ impl VrSettings {
         self.turn_speed = fix(self.turn_speed, VR_TURN_SPEED, defaults.turn_speed);
         self.vignette = fix(self.vignette, (0.0, 1.0), defaults.vignette);
         self.world_size = fix(self.world_size, VR_WORLD_SIZE, defaults.world_size);
+        self.immersive_world_size = fix(self.immersive_world_size, VR_WORLD_SIZE, defaults.immersive_world_size);
         if !VR_SNAP_ANGLES.contains(&self.snap_angle) {
             self.snap_angle = defaults.snap_angle;
         }
@@ -3266,6 +3271,20 @@ mod tests {
         let reset = s.vr.reset();
         assert!(reset.enabled);
         assert_eq!(reset, VrSettings { enabled: true, ..VrSettings::default() });
+    }
+
+    #[test]
+    fn immersive_scale_is_independent_and_old_files_stay_life_size() {
+        let mut s = Settings::from_toml("[vr]\nworld_size = 0.65\n").unwrap();
+        s.vr.view = VrView::Immersive;
+        assert_eq!(s.vr.units_per_metre(), LIFE_SIZE_UNITS_PER_METRE);
+        s.vr.immersive_world_size = 0.75;
+        let mut vr = Settings::from_toml(&s.to_toml().unwrap()).unwrap().vr;
+        assert_eq!(vr.units_per_metre(), LIFE_SIZE_UNITS_PER_METRE / 0.75);
+        vr.view = VrView::FullDive;
+        assert_eq!(vr.units_per_metre(), LIFE_SIZE_UNITS_PER_METRE / 0.65);
+        vr.view = VrView::Theater;
+        assert_eq!(vr.units_per_metre(), LIFE_SIZE_UNITS_PER_METRE);
     }
 
     #[test]
