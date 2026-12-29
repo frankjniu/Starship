@@ -1543,7 +1543,7 @@ impl SaveUi {
     }
 
     /// Forgets what was read, so the page reads the save again.
-    fn changed(&mut self) {
+    pub(crate) fn changed(&mut self) {
         self.next_read = 0.0;
     }
 }

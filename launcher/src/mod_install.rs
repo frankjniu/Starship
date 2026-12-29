@@ -75,6 +75,16 @@ fn file_name(path: &Path) -> String {
     path.file_name().map(|n| n.to_string_lossy().into_owned()).unwrap_or_else(|| path.display().to_string())
 }
 
+/// Only a real mod root is managed in a user-selected directory.
+pub fn is_mod_folder(dir: &Path) -> bool {
+    !dir.is_symlink() && std::fs::read_dir(dir).into_iter().flatten().flatten().any(|entry| {
+        entry.file_name().eq_ignore_ascii_case("riivolution") && entry.file_type().is_ok_and(|t| t.is_dir())
+            && std::fs::read_dir(entry.path()).into_iter().flatten().flatten().any(|xml| {
+                xml.path().extension().is_some_and(|x| x.eq_ignore_ascii_case("xml")) && xml.file_type().is_ok_and(|t| t.is_file())
+            })
+    })
+}
+
 /// The folders under `top` that hold `riivolution/*.xml` (in any letter case), shallowest first;
 /// what is under one of them is its files, not another mod.
 pub fn riivolution_roots(top: &Path) -> Vec<PathBuf> {

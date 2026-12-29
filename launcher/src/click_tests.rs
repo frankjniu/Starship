@@ -248,7 +248,7 @@ fn home_menu_opens_the_right_screens() {
     let home = |i: usize| Id::new("home_menu").with(i);
     h.click(home(1));
     assert_eq!(h.state.screen, Screen::Files);
-    h.click(Id::new("files_menu").with(7usize));
+    h.click(Id::new("files_menu").with(9usize));
     assert_eq!(h.state.screen, Screen::Home);
     // Mods is under Game Files.
     h.click(home(2));
@@ -2303,8 +2303,8 @@ fn the_game_files_menu_has_the_save_items_and_the_window_shows_the_save() {
     let (mut h, place, _) = saves_harness("save-menu");
     put(&place.save_file(), &made_save(3, 1767));
     h.frame(vec![]);
-    // The menu: the three paths, Extract Disc and Reload Look, the two save items, then Back.
-    for index in 0..8usize {
+    // The menu: the three paths, Extract Disc and Reload Look, the two save items, program, mods and Back.
+    for index in 0..10usize {
         h.rect(Id::new("files_menu").with(index));
     }
     // The save is read for the window: where it is, and its files.

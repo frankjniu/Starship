@@ -171,8 +171,8 @@ fn a_program_of_another_version_than_the_files_is_said_where_the_player_is() {
     assert!(says(&mut h, "Game built for another version: Play changes it"));
     // The Game Files screen: its menu has the button, before Back, and the window says it.
     h.click(Id::new("home_menu").with(1usize));
-    h.rect(Id::new("files_menu").with(7usize));
-    h.rect(Id::new("files_menu").with(8usize));
+    h.rect(Id::new("files_menu").with(9usize));
+    h.rect(Id::new("files_menu").with(10usize));
     let said = texts(&mut h);
     assert!(said.iter().any(|t| t == "Change Version"), "{said:?}");
     let whole = said.join(" ");
@@ -218,23 +218,23 @@ fn the_cursor_on_back_of_the_game_files_screen_stays_on_back_when_change_version
     let mut h = harness_for("cursor-back", Region::Europe);
     sources(&mut h, Region::Europe);
     h.click(Id::new("home_menu").with(1usize));
-    h.rect(Id::new("files_menu").with(7usize));
-    *h.state.cursor() = 7;
+    h.rect(Id::new("files_menu").with(9usize));
+    *h.state.cursor() = 9;
     h.frame(vec![]);
-    assert_eq!(*h.state.cursor(), 7);
+    assert_eq!(*h.state.cursor(), 9);
     // The program is of another version: the new line comes before Back, and the cursor goes with Back.
     let exe = h.state.game_exe.clone();
     put(&exe, &program_for(Region::NorthAmerica));
     h.state.updates.change.built.region_now(&exe);
     h.frame(vec![]);
     h.frame(vec![]);
-    assert_eq!(*h.state.cursor(), 8, "Back is the ninth line now");
+    assert_eq!(*h.state.cursor(), 10, "Back is the eleventh line now");
     // And back again when the line goes.
     make_files_of(&h.game, Region::NorthAmerica);
     h.state.refresh_checks_now();
     h.frame(vec![]);
     h.frame(vec![]);
-    assert_eq!(*h.state.cursor(), 7);
+    assert_eq!(*h.state.cursor(), 9);
 }
 
 #[test]

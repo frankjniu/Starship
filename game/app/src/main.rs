@@ -1667,7 +1667,7 @@ fn main() -> ExitCode {
     let mods = if options.no_mods {
         Vec::new()
     } else if options.mods.is_empty() {
-        let dir = sb4_settings::Settings::mods_dir(&settings_file);
+        let dir = settings.selected_mods_dir(&settings_file);
         settings
             .game
             .mods

@@ -196,6 +196,15 @@ impl Settings {
         settings_file.with_file_name("mods")
     }
 
+    /// Resolve relative overrides against the settings file, even when the launcher and
+    /// game run from different working directories. An empty override restores the default.
+    pub fn selected_mods_dir(&self, settings_file: &Path) -> PathBuf {
+        match self.game.mods_dir.as_deref().filter(|p| !p.as_os_str().is_empty()) {
+            Some(path) => settings_file.with_file_name(path),
+            None => Self::mods_dir(settings_file),
+        }
+    }
+
     /// The console's storage (the game's saves) of a program that runs from an app bundle:
     /// `nand` in [`Settings::default_dir`], since the bundle is signed and may be read-only.
     pub fn bundle_nand_dir() -> PathBuf {
@@ -466,7 +475,10 @@ pub struct GameSettings {
     /// its own folder elsewhere, for one (issue 31). The game's saves are kept beside it.
     #[serde(skip_serializing_if = "is_none")]
     pub game_program: Option<PathBuf>,
-    /// The mods turned on: folders in [`Settings::mods_dir`], each laid out as an SD card for
+    /// A dedicated mod folder selected in Game Files. Nothing is copied or moved.
+    #[serde(skip_serializing_if = "is_none")]
+    pub mods_dir: Option<PathBuf>,
+    /// The mods turned on: folders in [`Settings::selected_mods_dir`], each laid out as an SD card for
     /// Riivolution (`riivolution/*.xml` and its files), the first winning where two replace
     /// the same file.
     #[serde(skip_serializing_if = "Vec::is_empty")]

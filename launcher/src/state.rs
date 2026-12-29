@@ -222,6 +222,8 @@ pub enum PathTarget {
     ExtractedDir,
     DiscImage,
     CommonKey,
+    GameProgram,
+    ModsDir,
     /// The folder of the player's own texture pack (Graphics settings).
     TexturePack,
 }
@@ -1066,10 +1068,37 @@ impl State {
         crate::formats::hd::use_pack(self.hd_pack.as_deref());
     }
 
+    pub fn path_editable(&self, target: PathTarget) -> bool {
+        match target {
+            PathTarget::GameProgram => !self.game_running && !self.saves.busy() && !self.updates.busy(),
+            PathTarget::ModsDir => !self.mods.busy(),
+            _ => true,
+        }
+    }
+
     /// Sets one of the game paths and re-checks them.
     pub fn set_path(&mut self, target: PathTarget, path: Option<PathBuf>) {
+        if !self.path_editable(target) {
+            return;
+        }
         let game = &mut self.settings.game;
         match target {
+            PathTarget::GameProgram => {
+                game.game_program = path;
+                // The previous program can still exist after Clear. Do not reuse it.
+                if game.game_program.is_none() {
+                    self.game_exe = find_game_exe(&launcher_dir().unwrap_or_else(|| PathBuf::from(".")));
+                }
+                self.saves.changed();
+            }
+            PathTarget::ModsDir => {
+                if game.mods_dir != path {
+                    game.mods_dir = path;
+                    self.mods = Default::default();
+                    self.refresh_mods();
+                }
+                return;
+            }
             PathTarget::ExtractedDir => {
                 game.extracted_dir = path;
                 self.want_reload_look = true;
@@ -1087,6 +1116,9 @@ impl State {
             }
         }
         self.refresh_checks();
+        if target == PathTarget::GameProgram {
+            self.updates.change.built.look(&self.game_exe);
+        }
     }
 
     pub fn path(&self, target: PathTarget) -> Option<&PathBuf> {
@@ -1094,6 +1126,8 @@ impl State {
         match target {
             PathTarget::ExtractedDir => game.extracted_dir.as_ref(),
             PathTarget::DiscImage => game.disc_image.as_ref(),
+            PathTarget::GameProgram => game.game_program.as_ref(),
+            PathTarget::ModsDir => game.mods_dir.as_ref(),
             PathTarget::CommonKey => game.common_key.as_ref(),
             PathTarget::TexturePack => self.settings.graphics.texture_pack_folder.as_ref(),
         }
@@ -1140,7 +1174,7 @@ impl State {
     /// Opens the system file dialog for `target` on its own thread, so the window keeps drawing.
     #[cfg(not(target_os = "android"))]
     pub fn browse(&mut self, target: PathTarget) {
-        if self.dialog.is_some() {
+        if self.dialog.is_some() || !self.path_editable(target) {
             return;
         }
         let start = self
@@ -1162,6 +1196,13 @@ impl State {
                 dialog = dialog.set_directory(dir);
             }
             let picked = match target {
+                PathTarget::GameProgram => {
+                    let dialog = dialog.set_title(&say("Choose the game program"));
+                    #[cfg(windows)]
+                    let dialog = dialog.add_filter("sb4-game.exe", &["exe"]);
+                    dialog.pick_file()
+                }
+                PathTarget::ModsDir => dialog.set_title(&say("Choose the mods folder")).pick_folder(),
                 PathTarget::ExtractedDir => dialog
                     .set_title(&say("Choose your extracted game folder"))
                     .pick_folder(),
@@ -1451,6 +1492,35 @@ mod tests {
         s.update_capture(5.0 + CAPTURE_SECONDS + 0.1, &[], &mut pads);
         assert!(s.capture.is_none());
         assert_eq!(s.settings.input.gamepad.get(Action::B), before);
+    }
+
+    #[test]
+    fn custom_program_and_mod_paths_survive_reload_and_clear_without_moving_files() {
+        let mut s = state("custom-paths");
+        let root = s.settings_path.parent().unwrap().to_owned();
+        let default = s.game_exe.clone();
+        let program = root.join(game_exe_name());
+        let mods = root.join("My Mods");
+        std::fs::create_dir_all(mods.join("Mod/Riivolution")).unwrap();
+        std::fs::create_dir_all(mods.join("Documents")).unwrap();
+        std::fs::write(mods.join("Mod/Riivolution/mod.XML"), b"<wiidisc/>").unwrap();
+        std::fs::write(&program, b"test").unwrap();
+        s.set_path(PathTarget::GameProgram, Some(program.clone()));
+        s.set_path(PathTarget::ModsDir, Some(mods.clone()));
+        assert_eq!(s.mods.installed, ["Mod"]);
+        assert!(s.game_built && s.game_exe == program);
+        s.save().unwrap();
+        let mut s = State::new(s.settings_path.clone());
+        assert_eq!(s.mods_dir(), mods);
+        assert_eq!(s.game_exe, program);
+        s.set_path(PathTarget::ModsDir, Some("My Mods".into()));
+        assert_eq!(s.mods_dir(), mods);
+        s.set_path(PathTarget::GameProgram, None);
+        s.set_path(PathTarget::ModsDir, None);
+        assert_eq!(s.game_exe, default);
+        assert_eq!(s.mods_dir(), root.join("mods"));
+        assert!(program.is_file() && mods.join("Mod/Riivolution/mod.XML").is_file());
+        let _ = std::fs::remove_dir_all(root);
     }
 
     #[test]

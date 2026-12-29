@@ -390,10 +390,12 @@ impl State {
         const RELOAD: usize = 4;
         const IMPORT: usize = 5;
         const OPTIONS: usize = 6;
+        const PROGRAM: usize = 7;
+        const MODS: usize = 8;
         // The game's program for the version of the files, where it is another: before Back.
         let mismatch = self.version_mismatch();
-        let version = mismatch.map(|_| OPTIONS + 1);
-        let back = OPTIONS + 1 + usize::from(mismatch.is_some());
+        let version = mismatch.map(|_| MODS + 1);
+        let back = MODS + 1 + usize::from(mismatch.is_some());
         // The save's lists open over the window at the right.
         let anchor_width = (l.panel.width() - 80.0 * cx.s).max(200.0 * cx.s);
         self.saves.anchor = Some(Rect::from_min_size(l.panel.min + vec2(40.0 * cx.s, 96.0 * cx.s), vec2(anchor_width, 40.0 * cx.s)));
@@ -407,6 +409,8 @@ impl State {
             MenuItem::new("Reload Look").enabled(can_reload),
             MenuItem::new("Import Save"),
             MenuItem::new("Save Options"),
+            MenuItem::new("Game Program").enabled(self.path_editable(PathTarget::GameProgram)),
+            MenuItem::new("Mods Folder").enabled(self.path_editable(PathTarget::ModsDir)),
         ];
         if mismatch.is_some() {
             items.push(MenuItem::new("Change Version").enabled(!self.updates.busy()));
@@ -433,6 +437,8 @@ impl State {
             Some(RELOAD) => self.want_reload_look = true,
             Some(IMPORT) => self.open_import_list(cx.time),
             Some(OPTIONS) => self.open_options_list(cx.time),
+            Some(PROGRAM) => self.browse(PathTarget::GameProgram),
+            Some(MODS) => self.browse(PathTarget::ModsDir),
             Some(i) if Some(i) == version => {
                 if let Some((files, _)) = mismatch {
                     self.ask_version_change(files, cx.time);
@@ -443,7 +449,11 @@ impl State {
         }
         // The path of the item the bar is on is marked in the window.
         let bar = widgets::menu_bar(ui.ctx(), Id::new("files_menu"));
-        let lit = targets.get(bar.unwrap_or(*self.cursor())).copied();
+        let lit = match bar.unwrap_or(*self.cursor()) {
+            PROGRAM => Some(PathTarget::GameProgram),
+            MODS => Some(PathTarget::ModsDir),
+            other => targets.get(other).copied(),
+        };
         // On the save's own menu items the save comes first in the window: once they are chosen,
         // or the keys are on them, not as the pointer passes over them on its way there.
         let save_first = matches!(*self.cursor(), IMPORT | OPTIONS);
@@ -488,6 +498,8 @@ impl State {
                     "Common key file",
                     "The 16-byte key, for a .wbfs or .iso",
                 ),
+                (PathTarget::GameProgram, "Game Program", "Find the game automatically"),
+                (PathTarget::ModsDir, "Mods Folder", "The mods folder beside settings.toml"),
             ] {
                 state.path_block(ui, cx, rows, label, hint, target, lit == Some(target));
             }
@@ -569,7 +581,7 @@ impl State {
             PathTarget::ExtractedDir => widgets::status_lines(cx, rows.width(), &self.checks.extracted_dir).len(),
             PathTarget::DiscImage => widgets::status_lines(cx, rows.width(), &self.checks.disc_image).len(),
             PathTarget::CommonKey => widgets::status_lines(cx, rows.width(), &self.checks.common_key).len(),
-            PathTarget::TexturePack => 1,
+            PathTarget::GameProgram | PathTarget::ModsDir | PathTarget::TexturePack => 1,
         };
         let title = rows.strip(28.0);
         let strip = rows.strip(ROW);
@@ -599,7 +611,7 @@ impl State {
             Id::new(("browse", target)),
             "Browse",
             Kind::Normal,
-            self.dialog.is_none(),
+            self.dialog.is_none() && self.path_editable(target),
         ) {
             self.browse(target);
         }
@@ -610,7 +622,7 @@ impl State {
             Id::new(("clear", target)),
             "Clear",
             Kind::Quiet,
-            text.is_some(),
+            text.is_some() && self.path_editable(target),
         ) {
             self.set_path(target, None);
         }
@@ -618,6 +630,15 @@ impl State {
             PathTarget::ExtractedDir => &self.checks.extracted_dir,
             PathTarget::DiscImage => &self.checks.disc_image,
             PathTarget::CommonKey => &self.checks.common_key,
+            PathTarget::GameProgram => {
+                let line = if text.is_some() && !self.game_built { "Game program not found" } else { "Choose only a program you trust. Saves follow the program." };
+                widgets::left_text(ui, cx, status, line, 16.0 * s, if self.game_built { color::DIM } else { color::ACCENT });
+                return;
+            }
+            PathTarget::ModsDir => {
+                widgets::left_text(ui, cx, status, "Existing mods stay where they are.", 16.0 * s, color::DIM);
+                return;
+            }
             // Not one of the game's files: it has its row on the Graphics page.
             PathTarget::TexturePack => return,
         };

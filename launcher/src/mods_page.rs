@@ -21,7 +21,6 @@ use crate::ui::{Cx, NavInput, Sfx, color};
 use egui::{self, Align2, Color32, Id, Rect, Rounding, Sense, Stroke, TextureHandle, TextureOptions, Ui, pos2, vec2};
 use sb4_look::gamefiles::Check;
 use sb4_look::settings::Layout;
-use sb4_settings::Settings;
 use std::collections::HashMap;
 use std::path::{Path, PathBuf};
 use std::sync::mpsc::{Receiver, Sender, TryRecvError, channel};
@@ -444,7 +443,7 @@ pub fn folders(dir: &Path) -> Vec<String> {
         .map(|e| e.file_name().to_string_lossy().into_owned())
         .filter(|n| !n.starts_with('.'))
         .collect();
-    names.sort_by_key(|n| n.to_lowercase());
+    names.sort_by_cached_key(|n| n.to_lowercase());
     names
 }
 
@@ -940,7 +939,9 @@ impl State {
     fn uninstall_mods(&mut self, name: String, folders: Vec<String>, id: Option<u64>) {
         let dir = self.mods_dir();
         // Only folders of the mods folder itself, listed in it.
-        let folders: Vec<String> = folders.into_iter().filter(|f| self.mods.installed.contains(f) && dir.join(f).parent() == Some(dir.as_path()) && dir.join(f).is_dir()).collect();
+        let folders: Vec<String> = folders.into_iter().filter(|f| self.mods.installed.contains(f)
+            && dir.join(f).parent() == Some(dir.as_path()) && dir.join(f).is_dir()
+            && (self.settings.game.mods_dir.is_none() || mod_install::is_mod_folder(&dir.join(f)))).collect();
         if folders.is_empty() {
             self.mods.status = format!("{name} is not in the mods folder any more.");
             self.refresh_mods();
@@ -1008,13 +1009,18 @@ impl State {
     }
 
     pub(crate) fn mods_dir(&self) -> PathBuf {
-        Settings::mods_dir(&self.settings_path)
+        self.settings.selected_mods_dir(&self.settings_path)
     }
 
     /// Reads the mods folder again.
     pub(crate) fn refresh_mods(&mut self) {
         let dir = self.mods_dir();
         self.mods.installed = folders(&dir);
+        // A player could select a shared folder or even a drive root. Never offer
+        // unrelated directories there for removal as if they were mods.
+        if self.settings.game.mods_dir.is_some() {
+            self.mods.installed.retain(|name| mod_install::is_mod_folder(&dir.join(name)));
+        }
         self.mods.marked = self.mods.installed.iter().filter_map(|name| read_marker(&dir.join(name)).map(|(m, f)| (name.clone(), m, f))).collect();
         // Where a mod is there twice (Install Again), the copy the game plays: the one turned
         // on first.
