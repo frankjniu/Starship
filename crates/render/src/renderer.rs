@@ -3472,11 +3472,8 @@ fn centred_on_eye(blocks: &Blocks, consts: &[u32], blended: Option<&dyn Blend>) 
     let m = |r: u32, c: u32| word_at(consts, blended, blocks.matrices + r * 4 + c).map(f32::from_bits);
     let (Some(x), Some(y), Some(z)) = (m(0, 3), m(1, 3), m(2, 3)) else { return false };
     // (Most are far from the eye: the rest is not asked for them.)
-    if !(x.abs() + y.abs() + z.abs() < AT_THE_EYE) {
-        return false;
-    }
-    let across = (0..3).filter_map(|r| m(r, 0)).map(|v| v * v).sum::<f32>();
-    across > 1e-6
+    let distance = x.abs() + y.abs() + z.abs();
+    distance < AT_THE_EYE && (0..3).filter_map(|r| m(r, 0)).map(|v| v * v).sum::<f32>() > 1e-6
 }
 
 /// Whether a draw's position matrices turn the model inside out, as a mirror does: the game's
@@ -12118,6 +12115,7 @@ mod tests {
         assert!(most > 0.01 && most < AT_THE_EYE / 4.0, "{most}");
         // Nor is a model shrunk to nothing.
         assert!(!centred_on_eye(&blocks, &seen([0.0; 3], [0.0; 3], 1.0, 0.0), None));
+        assert!(!centred_on_eye(&blocks, &seen([f32::NAN; 3], [0.0; 3], 1.0, 1.0), None));
     }
 
     #[test]

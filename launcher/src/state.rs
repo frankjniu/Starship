@@ -1200,27 +1200,27 @@ impl State {
             }
             let picked = match target {
                 PathTarget::GameProgram => {
-                    let dialog = dialog.set_title(&say("Choose the game program"));
+                    let dialog = dialog.set_title(say("Choose the game program"));
                     #[cfg(windows)]
                     let dialog = dialog.add_filter("sb4-game.exe", &["exe"]);
                     dialog.pick_file()
                 }
-                PathTarget::ModsDir => dialog.set_title(&say("Choose the mods folder")).pick_folder(),
+                PathTarget::ModsDir => dialog.set_title(say("Choose the mods folder")).pick_folder(),
                 PathTarget::ExtractedDir => dialog
-                    .set_title(&say("Choose your extracted game folder"))
+                    .set_title(say("Choose your extracted game folder"))
                     .pick_folder(),
                 PathTarget::DiscImage => dialog
-                    .set_title(&say("Choose your disc image"))
-                    .add_filter(&say("Disc images"), &["wbfs", "iso", "rvz", "wia", "ciso"])
-                    .add_filter(&say("All files"), &["*"])
+                    .set_title(say("Choose your disc image"))
+                    .add_filter(say("Disc images"), &["wbfs", "iso", "rvz", "wia", "ciso"])
+                    .add_filter(say("All files"), &["*"])
                     .pick_file(),
                 PathTarget::CommonKey => dialog
-                    .set_title(&say("Choose your common key file"))
-                    .add_filter(&say("Key files"), &["bin", "key"])
-                    .add_filter(&say("All files"), &["*"])
+                    .set_title(say("Choose your common key file"))
+                    .add_filter(say("Key files"), &["bin", "key"])
+                    .add_filter(say("All files"), &["*"])
                     .pick_file(),
                 PathTarget::TexturePack => dialog
-                    .set_title(&say("Choose the texture pack's folder"))
+                    .set_title(say("Choose the texture pack's folder"))
                     .pick_folder(),
             };
             let _ = tx.send(picked);
