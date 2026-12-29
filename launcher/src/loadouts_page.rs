@@ -167,15 +167,14 @@ impl State {
         self.enter_panel();
         let all = &self.settings.launcher.loadouts;
         if let Some(current) = loadouts::current(all, &self.settings.game.mods, &self.mods.installed) {
-            let first = 1 + usize::from(self.changed_from().is_some());
-            self.row = first + loadouts::in_order(all).iter().position(|(id, _)| *id == current).unwrap_or(0);
+            self.row = 1 + loadouts::in_order(all).iter().position(|(id, _)| *id == current).unwrap_or(0);
         }
     }
 
     /// The loadout the mods turned on were changed from, while no loadout has them.
-    fn changed_from(&self) -> Option<String> {
+    fn changed_from(&self, current: Option<&String>) -> Option<String> {
         let all = &self.settings.launcher.loadouts;
-        if loadouts::current(all, &self.settings.game.mods, &self.mods.installed).is_some() {
+        if current.is_some() {
             return None;
         }
         self.mods.loadouts.last.clone().filter(|id| all.contains_key(id))
@@ -229,7 +228,8 @@ impl State {
         let s = cx.s;
         let rect = rows.strip(ROW);
         let all = &self.settings.launcher.loadouts;
-        let said = match (loadouts::current(all, &self.settings.game.mods, &self.mods.installed), self.changed_from()) {
+        let current = loadouts::current(all, &self.settings.game.mods, &self.mods.installed);
+        let said = match (current, self.changed_from(current)) {
             (Some(id), _) => format!("Loadout: {}", all[id].name),
             (None, Some(id)) => format!("Loadout: {} (changed)", all[&id].name),
             (None, None) => "No saved loadout has these mods".into(),
@@ -260,11 +260,12 @@ impl State {
         self.scrolled_rows(ui, cx, content, "mods_loadouts", keys, |state, ui, rows| {
             clear_of_marker(rows);
             let first = rows.y;
-            let changed_from = state.changed_from();
+            let all = &state.settings.launcher.loadouts;
+            let current = loadouts::current(all, &state.settings.game.mods, &state.mods.installed);
+            let changed_from = state.changed_from(current);
             if button_row(ui, cx, rows, Id::new("loadouts_save_new"), "Save as New") {
                 act = Some(Act::SaveNew);
             }
-            let all = &state.settings.launcher.loadouts;
             if let Some(id) = &changed_from {
                 cx.theme.words().keep(&all[id].name);
                 if button_row(ui, cx, rows, Id::new("loadouts_save_over"), &format!("Save to {}", all[id].name)) {
@@ -272,7 +273,8 @@ impl State {
                 }
             }
             rows.space(6.0);
-            let current = loadouts::current(all, &state.settings.game.mods, &state.mods.installed).cloned();
+            let installed: std::collections::HashSet<_> = state.mods.installed.iter().collect();
+            let mut missing_names = std::collections::HashSet::new();
             if all.is_empty() {
                 rows.note(ui, cx, "No loadouts yet. Save as New keeps the mods turned on, in their order, to turn on together again with Use.", color::FAINT);
             }
@@ -282,7 +284,7 @@ impl State {
                     Some(renaming) => name_typed = rename_row(ui, cx, rows, renaming),
                     None => {
                         let mut column = state.mods.loadouts.column.filter(|(row, _)| *row == index).map_or(0, |(_, c)| c);
-                        let pressed = loadout_row(ui, cx, rows, id, &loadout.name, current.as_ref() == Some(id), &mut column);
+                        let pressed = loadout_row(ui, cx, rows, id, &loadout.name, current == Some(id), &mut column);
                         if rows.keys().is_some() {
                             state.mods.loadouts.column = Some((index, column));
                         }
@@ -294,7 +296,8 @@ impl State {
                         }
                     }
                 }
-                let missing = loadouts::switch(loadout, &state.mods.installed).missing.len();
+                missing_names.clear();
+                let missing = loadout.mods.iter().filter(|m| !installed.contains(m) && missing_names.insert(*m)).count();
                 let strip = rows.strip(20.0);
                 let detail = Rect::from_min_max(pos2(strip.left() + 8.0 * cx.s, strip.top()), strip.max);
                 line(ui, cx, detail, &summary(cx, &loadout.mods, missing), SMALL * cx.s, color::FAINT, CutKind::ElidedUnknown);

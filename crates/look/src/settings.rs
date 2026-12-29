@@ -443,12 +443,14 @@ pub fn fsr4_falls_back(gpus: &[String], chosen: &str) -> bool {
 /// FidelityFX gives once the game runs.
 pub fn may_run_fsr4(gpu: &str) -> bool {
     // (Its number, of four figures: an RX 640 is an older card's name.)
+    let lower = gpu.to_ascii_lowercase();
     let after = |marker: &str| {
-        let lower = gpu.to_ascii_lowercase();
-        let number: String = lower.find(marker).map(|at| lower[at + marker.len()..].chars().take_while(char::is_ascii_digit).collect())?;
-        (number.len() == 4).then(|| number.chars().next().and_then(|c| c.to_digit(10))).flatten()
+        let (_, model) = lower.split_once(marker)?;
+        let mut digits = model.chars().take_while(char::is_ascii_digit);
+        let first = digits.next()?.to_digit(10)?;
+        (digits.count() == 3).then_some(first)
     };
-    let named = |names: &[&str]| names.iter().any(|name| gpu.to_ascii_lowercase().contains(name));
+    let named = |names: &[&str]| names.iter().any(|name| lower.contains(name));
     let card = [" rx ", " pro w"].iter().any(|marker| after(marker).is_some_and(|first| first >= 6));
     named(&["radeon"]) && (card || named(&["880m", "890m", "8040s", "8050s", "8060s"]))
 }

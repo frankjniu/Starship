@@ -3,7 +3,7 @@
 //! over one, renaming, removing, and using one. The screen is `loadouts_page.rs`.
 
 use sb4_settings::Loadout;
-use std::collections::BTreeMap;
+use std::collections::{BTreeMap, HashSet};
 
 /// The loadouts of the settings, by their ids.
 pub type Loadouts = BTreeMap<String, Loadout>;
@@ -38,7 +38,11 @@ pub fn in_order(loadouts: &Loadouts) -> Vec<(&String, &Loadout)> {
 /// An id no loadout has: one more than the largest.
 fn new_id(loadouts: &Loadouts) -> String {
     let most = loadouts.keys().filter_map(|id| id.parse::<u64>().ok()).max().unwrap_or(0);
-    (most + 1).to_string()
+    if let Some(id) = most.checked_add(1) {
+        return id.to_string();
+    }
+    // A hand-edited file can contain u64::MAX. Do not wrap over an existing id.
+    (1..=loadouts.len() + 1).map(|id| id.to_string()).find(|id| !loadouts.contains_key(id)).expect("one more id than loadouts")
 }
 
 /// Whether a loadout other than `except` is called `name`, whatever its capitals.
@@ -126,9 +130,19 @@ pub fn switch(loadout: &Loadout, installed: &[String]) -> Switch {
 /// or else one that would turn exactly them on, of the mods `installed` (one with a mod that
 /// is not installed any more). The first made, of two alike.
 pub fn current<'a>(loadouts: &'a Loadouts, enabled: &[String], installed: &[String]) -> Option<&'a String> {
-    let all = in_order(loadouts);
-    let exact = all.iter().find(|(_, l)| l.mods == enabled);
-    exact.or_else(|| all.iter().find(|(_, l)| switch(l, installed).mods == enabled)).map(|(id, _)| *id)
+    // The launcher asks every frame. Do not sort the list and build two owned
+    // lists of folder names per candidate just to compare against the current one.
+    let rank = |id: &String| id.parse::<u64>().unwrap_or(u64::MAX);
+    let first = loadouts.iter().filter(|(_, l)| l.mods == enabled).map(|(id, _)| id).min_by_key(|id| rank(id));
+    if first.is_some() || loadouts.is_empty() {
+        return first;
+    }
+    let installed: HashSet<_> = installed.iter().collect();
+    let mut seen = HashSet::new();
+    loadouts.iter().filter(|(_, loadout)| {
+        seen.clear();
+        loadout.mods.iter().filter(|name| installed.contains(name) && seen.insert(*name)).eq(enabled)
+    }).map(|(id, _)| id).min_by_key(|id| rank(id))
 }
 
 /// A mod installed again into new folders (`made`) in place of its `older` ones: each loadout
@@ -163,6 +177,14 @@ mod tests {
 
     fn with(list: &[(&str, &str, &[&str])]) -> Loadouts {
         list.iter().map(|(id, name, mods)| (id.to_string(), Loadout { name: name.to_string(), mods: names(mods) })).collect()
+    }
+
+    #[test]
+    fn a_maximum_id_cannot_overwrite_a_saved_loadout() {
+        let mut all = with(&[("1", "A", &["A"]), ("18446744073709551615", "B", &["B"])]);
+        let new = save_as_new(&mut all, &[]).unwrap();
+        assert_eq!(new, "2");
+        assert_eq!(all.len(), 3);
     }
 
     #[test]
@@ -250,6 +272,15 @@ mod tests {
         assert_eq!(current(&all, &names(&["A"]), &installed), None);
         assert_eq!(current(&all, &names(&["C"]), &installed).map(String::as_str), Some("4"), "as using it left them");
         assert_eq!(current(&Loadouts::new(), &[], &installed), None);
+    }
+
+    #[test]
+    fn current_prefers_an_exact_match_then_the_first_matching_set_in_numeric_order() {
+        let mut all = with(&[("10", "Late", &["X", "A"]), ("2", "Early", &["A", "A", "Y"]), ("11", "Exact", &["A"])]);
+        let enabled = names(&["A"]);
+        assert_eq!(current(&all, &enabled, &enabled).map(String::as_str), Some("11"));
+        all.remove("11");
+        assert_eq!(current(&all, &enabled, &enabled).map(String::as_str), Some("2"));
     }
 
     #[test]
