@@ -295,6 +295,10 @@ fn running() -> bool {
 
 /// The built launcher of the checkout at `root` added to Steam: what to tell the player.
 pub fn add_launcher(root: &Path) -> Result<String, String> {
+    add_launcher_mode(root, false)
+}
+
+pub fn add_launcher_mode(root: &Path, native: bool) -> Result<String, String> {
     if cfg!(target_os = "macos") {
         return Err("adding to Steam is for Windows and Linux; on macOS add FaceShip.app in Steam's \"Add a Non-Steam Game\"".into());
     }
@@ -310,7 +314,27 @@ pub fn add_launcher(root: &Path) -> Result<String, String> {
     // puts beside the launcher.
     let png = release.join("sb4-launcher.png");
     let icon = if cfg!(windows) || !png.is_file() { launcher.clone() } else { png };
-    let updated = add(NAME, &launcher, &icon)?;
+    let updated = if native {
+        if !cfg!(target_os = "linux") {
+            return Err("--native is for SteamOS and Linux only".into());
+        }
+        let wrapper = root.join("tools/steam-native.sh");
+        if !wrapper.is_file() {
+            return Err(format!("{} is missing", wrapper.display()));
+        }
+        #[cfg(target_os = "linux")]
+        {
+            use std::os::unix::fs::PermissionsExt;
+            let mut mode = std::fs::metadata(&wrapper).map_err(|e| e.to_string())?.permissions();
+            if mode.mode() & 0o100 == 0 {
+                mode.set_mode(mode.mode() | 0o100);
+                std::fs::set_permissions(&wrapper, mode).map_err(|e| e.to_string())?;
+            }
+        }
+        add("FaceShip (Native)", &wrapper, &icon)?
+    } else {
+        add(NAME, &launcher, &icon)?
+    };
     Ok(format!("{NAME} added to Steam as a non-Steam game, for {updated} Steam user(s): Steam shows it when it starts"))
 }
 

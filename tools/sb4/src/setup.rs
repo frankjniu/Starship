@@ -1341,6 +1341,18 @@ impl Install {
         match self {
             #[cfg(windows)]
             Install::BuildTools => {
+                if local_tools_dir().is_some() {
+                    // The signed Microsoft bootstrapper accepts paths with spaces
+                    // as individual arguments. Never interpolate them into a shell.
+                    let restart = build_tools_by_installer(None)?;
+                    if !cpp_tools_once_installed() {
+                        return Err(format!("the local C++ tools were not installed{}. {}", restart_first(restart), cpp_by_hand()).into());
+                    }
+                    if restart {
+                        println!("{RESTART_NOTE}");
+                    }
+                    return Ok(());
+                }
                 // Through winget where it is there and does it; where it is not (a Windows
                 // without the Store's programs), or leaves the tools out, by Microsoft's own
                 // installer, which is what winget runs.
@@ -1612,6 +1624,10 @@ fn plan_rust(ask: &Ask) -> AnyResult<Option<Install>> {
     Ok(Some(Install::Rust))
 }
 
+fn local_tools_dir() -> Option<PathBuf> {
+    std::env::var_os("SB4_LOCAL_TOOLS").map(PathBuf::from).filter(|p| p.is_absolute())
+}
+
 /// Rust, installed by rustup's installer from rust-lang.org, checked against the checksum
 /// rust-lang.org gives for it. It is downloaded into a new folder of its own (made new, and on
 /// Linux and macOS only for this user, so that nobody else can swap the file), and run from there.
@@ -1648,7 +1664,12 @@ fn install_rust() -> AnyResult<()> {
             std::fs::set_permissions(&init, std::fs::Permissions::from_mode(0o700))?;
         }
         // (A Rust from the system's packages is no reason to refuse: rustup's goes beside it.)
-        let status = command(&init).args(["-y", "--profile", "minimal", "--default-toolchain", "stable"]).env("RUSTUP_INIT_SKIP_PATH_CHECK", "yes").status();
+        let mut setup = command(&init);
+        setup.args(["-y", "--profile", "minimal", "--default-toolchain", "stable"]);
+        if local_tools_dir().is_some() {
+            setup.arg("--no-modify-path");
+        }
+        let status = setup.env("RUSTUP_INIT_SKIP_PATH_CHECK", "yes").status();
         match status {
             Ok(status) if status.success() => Ok(()),
             Ok(status) => Err(format!("the Rust installer stopped ({status}): install Rust from https://rustup.rs and run setup again").into()),
@@ -1782,6 +1803,25 @@ const BUILD_TOOLS_CPP: &str = "Microsoft.VisualStudio.Workload.VCTools";
 /// What Microsoft's installer of the Build Tools is started with: to install them, or, where
 /// Build Tools without the C++ tools are at `build_tools`, to add the tools to those.
 #[cfg(any(windows, test))]
+fn located_installer_args(existing: Option<&str>, local: Option<&Path>) -> Vec<String> {
+    let mut args = installer_args(existing);
+    if existing.is_none() && let Some(dir) = local {
+        args.push("--installPath".to_string());
+        args.push(dir.join("BuildTools").to_string_lossy().into_owned());
+    }
+    args
+}
+
+#[test]
+fn local_toolset_does_not_relocate_an_existing_installation() {
+    let dir = std::env::temp_dir().join("FaceShip Tools");
+    let args = located_installer_args(None, Some(&dir));
+    assert_eq!(args.last().unwrap(), &dir.join("BuildTools").to_string_lossy());
+    assert_eq!(located_installer_args(Some("existing"), Some(&dir)), installer_args(Some("existing")));
+    assert_eq!(located_installer_args(None, None), installer_args(None));
+}
+
+#[cfg(any(windows, test))]
 fn installer_args(build_tools: Option<&str>) -> Vec<String> {
     match build_tools {
         None => BUILD_TOOLS_WORKLOAD.split_whitespace().map(String::from).collect(),
@@ -1873,7 +1913,7 @@ fn build_tools_by_installer(build_tools: Option<&str>) -> AnyResult<bool> {
             return Err(format!("Windows did not confirm Microsoft's signature on what {BUILD_TOOLS_INSTALLER} gave, so it was not run. {}", cpp_by_hand()).into());
         }
         println!("Starting Microsoft's installer: Windows asks to let it make changes.");
-        let args = installer_args(build_tools);
+        let args = located_installer_args(build_tools, local_tools_dir().as_deref());
         let status = match command(&file).args(&args).status() {
             // (Windows starts no program that asks for the administrator's rights in its own
             // file this way, error 740: through the shell, then, which asks for them.)
@@ -2007,9 +2047,12 @@ fn plan_build_tools(ask: &Ask) -> AnyResult<Option<Install>> {
         println!("Microsoft C++ build tools: found.");
         return Ok(None);
     }
+    if let Some(folder) = local_tools_dir() {
+        say(&format!("New Build Tools will be requested under {}. Microsoft may still install shared components and the SDK on the system drive.", folder.display()));
+    }
     let licence = format!("Saying yes accepts Microsoft's licence for them ({MICROSOFT_LICENCE}).");
     // A Visual Studio without its C++ tools: they are added to it, by its own installer.
-    if let Some(path) = vswhere(None, "installationPath") {
+    if let Some(path) = vswhere(None, "installationPath").filter(|_| local_tools_dir().is_none()) {
         let build_tools = vswhere(None, "productId").is_some_and(|id| id.ends_with("BuildTools"));
         let workload = if build_tools { "Microsoft.VisualStudio.Workload.VCTools" } else { "Microsoft.VisualStudio.Workload.NativeDesktop" };
         say(&format!(

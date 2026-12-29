@@ -158,7 +158,10 @@ USAGE:
                                                   Make or update the HD texture pack (hd/pack) alone:
                                                   every texture upscaled 4x per side on the GPU
   sb4 gecko <ID> <codes.txt> <new mod folder>      Convert direct Gecko data writes to a Riivolution mod.
-  sb4 steam                                       Add the launcher to Steam as a non-Steam game, for
+  sb4 local-tools <absolute-dir> <command> ...    Keep Cargo and rustup data in this folder.
+                                                  On Windows also request this location for a new
+                                                  C++ toolset. Shared SDK components may use C:.
+  sb4 steam [--native]                            Add the launcher to Steam as a non-Steam game, for
                                                   every Steam user on this PC (Big Picture, the Steam
                                                   Deck's Game Mode); an entry for it is replaced, not
                                                   doubled. Steam shows it after a restart
@@ -202,6 +205,7 @@ const SWITCHES: &[&str] = &[
     "game-only",
     "no-shortcuts",
     "no-steam",
+    "native",
     "no-start",
     "yes",
     // (RecompLauncher's setup step, `sb4 prepare`: the licences ticked on its setup screen.)
@@ -383,6 +387,28 @@ fn run(raw: &[String]) -> AnyResult<()> {
         println!("{USAGE}");
         return Ok(());
     };
+    if command == "local-tools" {
+        let [_, directory, rest @ ..] = raw else { return Err("specify an absolute tools directory and a command".into()) };
+        let dir = Path::new(directory);
+        if !dir.is_absolute() || rest.is_empty() || rest[0] == "local-tools" {
+            return Err("usage: sb4 local-tools <absolute tools directory> <command> [arguments]".into());
+        }
+        let home = dir.join("cargo");
+        let bin = home.join("bin");
+        let path = std::env::var_os("PATH").unwrap_or_default();
+        let search = std::env::join_paths(std::iter::once(bin).chain(std::env::split_paths(&path)))?;
+        let status = std::process::Command::new(std::env::current_exe()?)
+            .args(rest)
+            .env("SB4_LOCAL_TOOLS", dir)
+            .env("CARGO_HOME", &home)
+            .env("RUSTUP_HOME", dir.join("rustup"))
+            .env("PATH", search)
+            .status()?;
+        if !status.success() {
+            return Err(format!("the local toolchain command ended with {status}").into());
+        }
+        return Ok(());
+    }
     if command == "gecko" {
         return gecko::command(&raw[1..]);
     }
@@ -490,7 +516,7 @@ fn run(raw: &[String]) -> AnyResult<()> {
             Ok(sdl::place(&root.join("sdl"), &sdl_dirs(&root))?)
         }
         "steam" => {
-            match steam::add_launcher(&checkout_root()?) {
+            match steam::add_launcher_mode(&checkout_root()?, args.flags.contains_key("native")) {
                 Ok(said) => println!("{said}"),
                 Err(e) if e == steam::RUNNING => return Err(format!("{e}, then run `sb4 steam` again").into()),
                 Err(e) => return Err(e.into()),
