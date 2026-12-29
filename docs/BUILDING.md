@@ -4,6 +4,16 @@ Back to the [README](../README.md).
 
 ## Optional setup and recovery in 1.1.5
 
+**Install location.** To use a separate drive for local tools, run the setup executable
+with `local-tools "D:\FaceShip Tools" setup` on Windows. Use an absolute path to a trusted
+directory you control, outside the installed program so that updates leave it intact.
+Prefix later commands with the same `local-tools "D:\FaceShip Tools"` arguments.
+The child process uses this folder for Cargo and rustup. A new Rust install leaves the
+system PATH unchanged. On Windows, a new Microsoft Build Tools installation requests
+the BuildTools subdirectory. Windows still registers it, requires administrator approval
+and can put shared components and the SDK on the system drive. Existing installations
+stay in place. This does not create a fully self-contained compiler distribution.
+
 **Windows.** Start setup from an already configured MSVC environment to reuse a local
 toolchain. Use absolute directories. PATH must contain one directory with `cl.exe`,
 `link.exe` and `lib.exe`. LIB must provide `kernel32.lib`, `libcmt.lib` and `ucrt.lib`,
@@ -14,8 +24,9 @@ compiler, SDK or licences.
 **HD pack.** For repeated graphics driver timeouts, set `SB4_HD_TILE=128` before starting
 the build. Use `64` for smaller dispatches in full precision. Smaller work units can be
 slower. The supervisor keeps completed work and stops retrying the smallest size when
-successive attempts fail to report more completed textures. Ordinary updates skip a
-disabled pack during automatic installs. Check the HD choice separately on manual updates.
+successive attempts fail to report more completed textures. Updates skip disabled HD
+textures even with a partial pack. To request them for a manual update, turn on
+HD Texture Pack on the Updates page before installing.
 
 **Linux.** Prefer a matched FidelityFX 2.x Vulkan pair in `hd/kits/fsr/sdk2`. The loader
 and upscaler can also be beside `sb4-game` in the installed folder or `game/target/release`.

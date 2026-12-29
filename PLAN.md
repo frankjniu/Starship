@@ -5,6 +5,15 @@ Europe's `SB4P01`, Japan's `SB4J01`, Asia's `SB4W01`: see "The game's versions")
 or extracted. North America's disc's internal name is `SUPER MARIO GALAXY MORE`. Everything is
 written in Rust.
 
+## 1.1.5 platform changes
+
+The manual CI run builds a shared Android APK without any release keys and checks its
+contents. Release signing is a separate local step. Test that the prior app accepts it
+as an update. Linux Anti-Lag compares the boot and monotonic clocks before the input
+and presentation calls. A system clock correction cannot trigger the suspend guard.
+For desktop Vulkan, test a display with separate presentation and drawing queues as
+well as a combined one. Optional texture uploads leave room in the reported GPU budget.
+
 ## 1.1.5 release checks
 
 Keep this version in draft until the distribution builds have been assembled and checked.

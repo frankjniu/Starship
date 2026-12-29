@@ -6,9 +6,12 @@ Back to the [README](../README.md).
 
 - **Low power** in Graphics selects 720p, 60 FPS, one sample and ordinary filtering.
   It switches off HD textures, upscaling, frame generation, interpolation, sharpening,
-  stereo, low latency and path tracing. Try it after a GPU reset. Other quality presets
-  only change resolution, sampling, filtering and HD textures. Reenable other options
-  individually. Choosing a preset does not delete your HD pack.
+  stereo, low latency and path tracing. Try it after a GPU reset. Switching directly
+  to another preset restores interpolation and the default frame cap. Reenable other
+  options individually. Choosing a preset does not delete your HD pack.
+- To go above 60 FPS, enable interpolation or supported frame generation in Display.
+  With VSync off, path tracing respects your explicit cap even if the operating system
+  reports a 60 Hz screen. Simulation still runs at 60 ticks per second.
 - **Side-by-side 3D** in Graphics is experimental. Select half side-by-side on the TV.
   Use 8-bit SDR and turn off sharpening, upscaling, frame generation, VR and path tracing.
   The two views cost extra GPU time. The interface stays at screen depth.

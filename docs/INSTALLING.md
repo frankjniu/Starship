@@ -84,8 +84,8 @@ or Documents folder, and start it:
   start it from a terminal with `--appimage-extract-and-run` after its name.
   On a Steam Deck, do this in Desktop Mode (Steam button, Power, Switch to Desktop). Playing in
   Game Mode still needs device testing. For a library mismatch that happens only inside
-  Steam, try adding `tools/steam-native.sh` from your built checkout as a non-Steam game.
-  Leave Proton off. This optional entry point clears the inherited Linux library search
+  Steam, close Steam and run `target/release/sb4 steam --native` from the installed
+  checkout. Choose **FaceShip (Native)** after restarting Steam. Leave Proton off. This optional entry point clears the inherited Linux library search
   path and preloads for the launcher and its children. The Steam overlay can be unavailable.
   To go back, start the normal launcher directly.
 - **macOS:** the download is a zip with one app in it, `FaceShip Setup`. Safari unpacks it by
