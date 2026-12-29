@@ -32,6 +32,7 @@ mod progress;
 mod recomplauncher;
 mod sdl;
 mod setup;
+mod gecko;
 mod steam;
 mod toolchain;
 mod watch;
@@ -156,6 +157,7 @@ USAGE:
   sb4 hd-pack [extracted-dir] [--model <name>] [--limit <n>]
                                                   Make or update the HD texture pack (hd/pack) alone:
                                                   every texture upscaled 4x per side on the GPU
+  sb4 gecko <ID> <codes.txt> <new mod folder>      Convert direct Gecko data writes to a Riivolution mod.
   sb4 steam                                       Add the launcher to Steam as a non-Steam game, for
                                                   every Steam user on this PC (Big Picture, the Steam
                                                   Deck's Game Mode); an entry for it is replaced, not
@@ -381,6 +383,9 @@ fn run(raw: &[String]) -> AnyResult<()> {
         println!("{USAGE}");
         return Ok(());
     };
+    if command == "gecko" {
+        return gecko::command(&raw[1..]);
+    }
     if command == "kits" {
         return Ok(sb4_kits::command(&raw[1..])?);
     }
