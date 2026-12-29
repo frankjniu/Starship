@@ -2701,6 +2701,7 @@ pub struct Renderer {
     /// AMD Anti-Lag: the number of the last frame started with it (both of a frame's calls
     /// carry it), whether it is on (so the driver is told when it goes off), and the frame whose
     /// present has yet to be marked.
+    anti_lag_guard: crate::anti_lag::PacingGuard,
     anti_lag_frames: u64,
     anti_lag_now: bool,
     anti_lag_unpresented: Option<u64>,
@@ -4370,6 +4371,7 @@ impl Renderer {
             dump_screen: std::env::var_os("SB4_DUMP_SCREEN").is_some(),
             reflex_start,
             reflex_frames: 0,
+            anti_lag_guard: Default::default(),
             anti_lag_frames: 0,
             anti_lag_now: false,
             anti_lag_unpresented: None,
@@ -8694,18 +8696,27 @@ impl Renderer {
         let wanted = self.settings.reflex != sb4_settings::Reflex::Off
             && self.gpu.low_latency.is_none()
             && self.swapchain.as_ref().is_some_and(|sc| sc.fsr.is_none());
-        if wanted {
+        if wanted && self.anti_lag_guard.ready(Instant::now(), std::time::SystemTime::now()) {
             if !self.anti_lag_now {
                 eprintln!("[render] AMD Anti-Lag on");
             }
             self.anti_lag_frames += 1;
+            let start = Instant::now();
             anti_lag.mark(crate::anti_lag::Stage::Input, self.anti_lag_frames);
-            self.anti_lag_unpresented = Some(self.anti_lag_frames);
-        } else if self.anti_lag_now {
+            self.anti_lag_now = true;
+            if !self.anti_lag_guard.stalled(start.elapsed()) {
+                self.anti_lag_unpresented = Some(self.anti_lag_frames);
+                return;
+            }
+        }
+        if self.anti_lag_now {
             anti_lag.off();
             self.anti_lag_unpresented = None;
+            self.anti_lag_now = false;
+            if wanted {
+                eprintln!("[render] AMD Anti-Lag off for this run after sleep or a long driver wait");
+            }
         }
-        self.anti_lag_now = wanted;
     }
 
     /// Reflex: tells the driver (or Streamline) where in the frame about to be presented the

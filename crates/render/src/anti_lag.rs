@@ -104,3 +104,61 @@ impl AntiLag {
         unsafe { (self.update)(self.device, &data) };
     }
 }
+
+/// A long driver sleep can feed back into the next frame's estimate after Linux suspend.
+/// Switching the setting off and back on does not clear that history (#98). Keep the
+/// fallback local to this device, leaving the player's preference alone.
+#[derive(Default)]
+pub struct PacingGuard {
+    last: Option<(std::time::Instant, std::time::SystemTime)>,
+    blocked: bool,
+}
+
+impl PacingGuard {
+    /// On Linux the monotonic clock stops during sleep while wall time advances.
+    /// A large forward clock correction also takes the conservative path.
+    pub fn ready(&mut self, now: std::time::Instant, wall: std::time::SystemTime) -> bool {
+        if self.blocked {
+            return false;
+        }
+        if let Some((then, before)) = self.last.replace((now, wall)) {
+            let awake = now.saturating_duration_since(then);
+            let elapsed = wall.duration_since(before).unwrap_or_default();
+            self.blocked = elapsed.saturating_sub(awake) >= std::time::Duration::from_secs(1);
+        }
+        !self.blocked
+    }
+
+    /// Also cover drivers that stall without a detectable clock change.
+    pub fn stalled(&mut self, waited: std::time::Duration) -> bool {
+        self.blocked |= waited >= std::time::Duration::from_millis(500);
+        self.blocked
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::PacingGuard;
+    use std::time::{Duration, Instant, SystemTime};
+
+    #[test]
+    fn anti_lag_survives_a_pause_but_stays_off_after_suspend() {
+        let (now, wall) = (Instant::now(), SystemTime::now());
+        let sec = Duration::from_secs(1);
+        let mut guard = PacingGuard::default();
+        assert!(guard.ready(now, wall));
+        assert!(guard.ready(now + 20 * sec, wall + 20 * sec));
+        assert!(guard.ready(now + 21 * sec, wall + 19 * sec));
+        assert!(!guard.ready(now + 22 * sec, wall + 30 * sec));
+        assert!(!guard.ready(now + 23 * sec, wall + 31 * sec));
+        assert!(PacingGuard::default().ready(now, wall));
+    }
+
+    #[test]
+    fn anti_lag_does_not_repeat_a_long_driver_wait() {
+        let mut guard = PacingGuard::default();
+        assert!(!guard.stalled(Duration::from_millis(33)));
+        assert!(guard.stalled(Duration::from_millis(500)));
+        assert!(!guard.ready(Instant::now(), SystemTime::now()));
+    }
+}
