@@ -549,10 +549,8 @@ fn get(listed: &Listed, file: Option<File>, dir: &Path, source: Source, tell: &d
         return Err(format!("{} cannot be installed from here: {why}.", file.name));
     }
     let size = file.size;
-    let downloads = dir.join(".downloads");
-    // What a launcher closed in the middle of a download left.
-    mod_install::remove_stale(&downloads, |_| true, std::time::SystemTime::now());
-    let archive = (source.download)(&file, &downloads, &|done| {
+    let download = mod_install::InstallDir::new(dir)?;
+    let archive = (source.download)(&file, &download.files(), &|done| {
         tell(Progress::Bytes(done, size));
         !stop()
     })?;

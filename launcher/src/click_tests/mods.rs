@@ -9,6 +9,12 @@ use std::sync::Mutex;
 use std::sync::atomic::{AtomicU32, Ordering};
 use std::time::Duration;
 
+fn assert_no_jobs(dir: &Path) {
+    for entry in std::fs::read_dir(dir).unwrap() {
+        assert!(!entry.unwrap().file_name().to_string_lossy().starts_with(".faceship-job-"), "nothing is left of the download");
+    }
+}
+
 /// The pages the made-up browser was asked to open.
 static OPENED: Mutex<Vec<String>> = Mutex::new(Vec::new());
 
@@ -208,7 +214,7 @@ fn gamebanana_shows_each_mod_with_its_picture_and_installs_it_with_a_click() {
     assert!(folder.join("riivolution/garden.xml").is_file());
     assert!(h.state.settings.game.mods.contains(&"Cosmic Garden Galaxy".to_string()));
     // Nothing is left of the download.
-    assert_eq!(std::fs::read_dir(h.state.mods_dir().join(".downloads")).unwrap().count(), 0);
+    assert_no_jobs(&h.state.mods_dir());
     // The row says it is installed now, with no button.
     h.frame(vec![]);
     assert!(h.ctx.read_response(Id::new(("gamebanana_install", 101u64))).is_none());
@@ -530,7 +536,7 @@ fn an_install_can_be_cancelled_and_leaves_nothing_behind() {
     assert_eq!(h.state.mods.result_of(104), None, "no failure is shown for it");
     let dir = h.state.mods_dir();
     assert!(!dir.join("Slow Galaxy").exists());
-    assert_eq!(std::fs::read_dir(dir.join(".downloads")).unwrap().count(), 0, "nothing is left of the download");
+    assert_no_jobs(&dir);
     assert!(h.state.settings.game.mods.is_empty());
 
     // From its page, with the keys: Right goes from Installing... to Cancel, and Enter cancels.
@@ -549,7 +555,7 @@ fn an_install_can_be_cancelled_and_leaves_nothing_behind() {
     h.key(Key::Enter);
     wait(&mut h, "the second cancel", |h| !h.state.mods.installing());
     assert!(!dir.join("Slow Galaxy").exists());
-    assert_eq!(std::fs::read_dir(dir.join(".downloads")).unwrap().count(), 0);
+    assert_no_jobs(&dir);
     // With the install over, its Cancel is gone, and the keys are back on Install.
     assert!(!h.state.mods.on_second_button());
     // A page opened anew starts with the keys on Install, not where they were left on it.

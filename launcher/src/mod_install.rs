@@ -485,84 +485,133 @@ pub fn install(archive: &Path, name: &str, mods_dir: &Path) -> Result<Vec<String
 /// [`install`], stopped as soon as `stop` says so, up to the moment the mod's folders are put
 /// in the mods folder (which is all at once): a stopped install leaves nothing there.
 pub fn install_or_stop(archive: &Path, name: &str, mods_dir: &Path, stop: &dyn Fn() -> bool) -> Result<Vec<String>, String> {
-    let staging = mods_dir.join(format!(".unpacking-{}", std::process::id()));
-    let _ = std::fs::remove_dir_all(&staging);
-    // What a launcher closed in the middle of an install left.
-    remove_stale(mods_dir, |name| name.starts_with(".unpacking-"), SystemTime::now());
-    std::fs::create_dir_all(&staging).map_err(|e| format!("{}: {e}", staging.display()))?;
-    let result = (|| {
-        unpack_or_stop(archive, &staging, stop)?;
-        if stop() {
-            return Err(STOPPED.into());
+    let job = InstallDir::new(mods_dir)?;
+    let staging = job.files();
+    unpack_or_stop(archive, &staging, stop)?;
+    if stop() {
+        return Err(STOPPED.into());
+    }
+    // What an archive made on Windows marked read-only (a Linux unpacker keeps it so): the
+    // mod's files are the player's to change, and a mod's own save is written among them.
+    make_writable_within(&staging);
+    let roots = riivolution_roots(&staging);
+    if roots.is_empty() {
+        return Err(
+            "it has no riivolution folder with an XML file in it, so it is not a Riivolution mod: see its page on GameBanana for how it is used".to_string()
+        );
+    }
+    let base = folder_name(name);
+    let mut made = Vec::new();
+    for (i, root) in roots.iter().enumerate() {
+        // A pack of several mods: each is named after its own folder in the archive
+        // (`05 Infinite Health`), so the mods list says which is which. A root that is
+        // the unpacking folder itself, or whose folder name cleans away to nothing,
+        // keeps the numbered name.
+        let own = (roots.len() > 1 && root != &staging)
+            .then(|| root.file_name().map(|n| n.to_string_lossy().into_owned()))
+            .flatten()
+            .map(|raw| (folder_name(&raw), raw))
+            .filter(|(own, raw)| own != "mod" || raw.trim().eq_ignore_ascii_case("mod"))
+            .map(|(own, _)| own);
+        let first = match own {
+            Some(own) => format!("{base} - {own}"),
+            None if roots.len() == 1 => base.clone(),
+            None => format!("{base} {}", i + 1),
+        };
+        let mut folder = first.clone();
+        let mut n = 2;
+        while mods_dir.join(&folder).exists() {
+            folder = format!("{first} ({n})");
+            n += 1;
         }
-        // What an archive made on Windows marked read-only (a Linux unpacker keeps it so): the
-        // mod's files are the player's to change, and a mod's own save is written among them.
-        make_writable_within(&staging);
-        let roots = riivolution_roots(&staging);
-        if roots.is_empty() {
-            return Err(
-                "it has no riivolution folder with an XML file in it, so it is not a Riivolution mod: see its page on GameBanana for how it is used".to_string()
-            );
-        }
-        let base = folder_name(name);
-        let mut made = Vec::new();
-        for (i, root) in roots.iter().enumerate() {
-            // A pack of several mods: each is named after its own folder in the archive
-            // (`05 Infinite Health`), so the mods list says which is which. A root that is
-            // the unpacking folder itself, or whose folder name cleans away to nothing,
-            // keeps the numbered name.
-            let own = (roots.len() > 1 && root != &staging)
-                .then(|| root.file_name().map(|n| n.to_string_lossy().into_owned()))
-                .flatten()
-                .map(|raw| (folder_name(&raw), raw))
-                .filter(|(own, raw)| own != "mod" || raw.trim().eq_ignore_ascii_case("mod"))
-                .map(|(own, _)| own);
-            let first = match own {
-                Some(own) => format!("{base} - {own}"),
-                None if roots.len() == 1 => base.clone(),
-                None => format!("{base} {}", i + 1),
-            };
-            let mut folder = first.clone();
-            let mut n = 2;
-            while mods_dir.join(&folder).exists() {
-                folder = format!("{first} ({n})");
-                n += 1;
+        if let Err(e) = rename_soon(root, &mods_dir.join(&folder)) {
+            // All of the archive or none of it: what was moved already goes again.
+            for moved in &made {
+                let _ = std::fs::remove_dir_all(mods_dir.join(moved));
             }
-            if let Err(e) = rename_soon(root, &mods_dir.join(&folder)) {
-                // All of the archive or none of it: what was moved already goes again.
-                for moved in &made {
-                    let _ = std::fs::remove_dir_all(mods_dir.join(moved));
-                }
-                return Err(format!("{}: {e}", mods_dir.join(&folder).display()));
-            }
-            made.push(folder);
+            return Err(format!("{}: {e}", mods_dir.join(&folder).display()));
         }
-        Ok(made)
-    })();
-    let _ = std::fs::remove_dir_all(&staging);
-    result
+        made.push(folder);
+    }
+    Ok(made)
 }
 
-/// How old a folder of an install's (`.unpacking-<process>`) or a file of a download
-/// (`.downloads`) is when nothing can be using it: no install takes an hour (an unpacking program
-/// is stopped after [`MAX_TIME`]), and a download writes at least once a minute or stops.
+/// Downloads and unpacking both need names private to this install, on the same
+/// filesystem as the mods. The selected folder can contain unrelated files,
+/// including an existing .downloads or .unpacking-<pid>.
+pub(crate) struct InstallDir {
+    root: PathBuf,
+    lock: Option<std::fs::File>,
+}
+
+const JOB_PREFIX: &str = ".faceship-job-";
+const JOB_MARKER: &str = ".faceship-install-v1";
 const STALE: Duration = Duration::from_secs(60 * 60);
 
-/// Removes what `dir` holds that `wanted` names and that was last changed [`STALE`] or longer
-/// before `now`: what a launcher closed in the middle of an install or a download left.
-pub fn remove_stale(dir: &Path, wanted: impl Fn(&str) -> bool, now: SystemTime) {
+impl InstallDir {
+    pub(crate) fn new(parent: &Path) -> Result<Self, String> {
+        std::fs::create_dir_all(parent).map_err(|e| format!("{}: {e}", parent.display()))?;
+        remove_stale(parent, SystemTime::now());
+        for n in 0..1024 {
+            let root = parent.join(format!("{JOB_PREFIX}{}-{n}", std::process::id()));
+            match std::fs::create_dir(&root) {
+                Err(e) if e.kind() == std::io::ErrorKind::AlreadyExists => continue,
+                Err(e) => return Err(format!("{}: {e}", root.display())),
+                Ok(()) => {}
+            }
+            let mut job = Self { root, lock: None };
+            std::fs::create_dir(job.files()).map_err(|e| format!("{}: {e}", job.files().display()))?;
+            // Some removable drives do not support file locks. The install can
+            // still run there, but it must never be eligible for stale cleanup.
+            let marker = job.root.join(JOB_MARKER);
+            if let Ok(file) = std::fs::File::create_new(&marker) {
+                if file.try_lock().is_ok() {
+                    job.lock = Some(file);
+                } else {
+                    drop(file);
+                    let _ = std::fs::remove_file(marker);
+                }
+            }
+            return Ok(job);
+        }
+        Err(format!("{}: no free temporary folder for the install", parent.display()))
+    }
+
+    pub(crate) fn files(&self) -> PathBuf {
+        self.root.join("files")
+    }
+}
+
+impl Drop for InstallDir {
+    fn drop(&mut self) {
+        drop(self.lock.take());
+        let _ = std::fs::remove_dir_all(&self.root);
+    }
+}
+
+/// A stopped launcher leaves its marker unlocked. Never sweep a generic
+/// downloads folder or delete a directory based on its name alone.
+fn remove_stale(dir: &Path, now: SystemTime) {
     for entry in std::fs::read_dir(dir).into_iter().flatten().flatten() {
-        let name = entry.file_name().to_string_lossy().into_owned();
-        let changed = entry.metadata().and_then(|m| m.modified()).ok();
-        let old = changed.is_some_and(|changed| now.duration_since(changed).is_ok_and(|age| age >= STALE));
-        if !wanted(&name) || !old {
+        let name = entry.file_name();
+        let Some((pid, index)) = name.to_str().and_then(|n| n.strip_prefix(JOB_PREFIX)).and_then(|n| n.split_once('-')) else { continue };
+        if pid.parse::<u32>().is_err() || index.parse::<u32>().is_err() || !entry.file_type().is_ok_and(|t| t.is_dir()) {
             continue;
         }
-        let path = entry.path();
-        let gone = if entry.file_type().is_ok_and(|t| t.is_dir()) { std::fs::remove_dir_all(&path) } else { std::fs::remove_file(&path) };
-        match gone {
-            Ok(()) => eprintln!("[mods] removed {}, left by an install that did not finish", path.display()),
-            Err(e) => eprintln!("[mods] {} could not be removed: {e}", path.display()),
+        let marker = entry.path().join(JOB_MARKER);
+        let Ok(meta) = marker.symlink_metadata() else { continue };
+        let old = meta.modified().ok().and_then(|time| now.duration_since(time).ok()).is_some_and(|age| age >= STALE);
+        if !meta.is_file() || !old {
+            continue;
+        }
+        let Ok(lock) = std::fs::OpenOptions::new().read(true).write(true).open(&marker) else { continue };
+        if lock.try_lock().is_ok() {
+            // Claim the marker first. A later install cannot reuse this name
+            // until the directory itself has been removed.
+            if std::fs::remove_file(&marker).is_ok() {
+                drop(lock);
+                let _ = std::fs::remove_dir_all(entry.path());
+            }
         }
     }
 }
@@ -756,20 +805,31 @@ mod tests {
     }
 
     #[test]
-    fn what_an_unfinished_install_left_is_removed_once_it_is_old() {
+    fn cleanup_only_removes_an_old_marked_install_that_is_no_longer_running() {
         let dir = std::env::temp_dir().join(format!("sb4-mods-stale-{}", std::process::id()));
         let _ = std::fs::remove_dir_all(&dir);
-        for folder in [".unpacking-1", ".unpacking-2/riivolution", "Luigi"] {
+        let taken = format!("{JOB_PREFIX}{}-0", std::process::id());
+        let keep = [taken.as_str(), ".unpacking-1", ".downloads", "Luigi"];
+        for folder in keep {
             std::fs::create_dir_all(dir.join(folder)).unwrap();
+            std::fs::write(dir.join(folder).join("keep"), b"owned").unwrap();
         }
-        let unpacking = |name: &str| name.starts_with(".unpacking-");
-        // Just made: another launcher may be unpacking there.
-        remove_stale(&dir, unpacking, SystemTime::now());
-        assert!(dir.join(".unpacking-1").is_dir() && dir.join(".unpacking-2").is_dir());
-        // An hour on, nothing can be.
-        remove_stale(&dir, unpacking, SystemTime::now() + STALE + Duration::from_secs(1));
-        assert!(!dir.join(".unpacking-1").exists() && !dir.join(".unpacking-2").exists());
-        assert!(dir.join("Luigi").is_dir(), "a mod is never touched");
+        let first = InstallDir::new(&dir).unwrap();
+        let second = InstallDir::new(&dir).unwrap();
+        assert_ne!(first.root, second.root);
+        let abandoned = dir.join(".faceship-job-999-999");
+        std::fs::create_dir(&abandoned).unwrap();
+        std::fs::write(abandoned.join(JOB_MARKER), []).unwrap();
+        remove_stale(&dir, SystemTime::now());
+        assert!(abandoned.is_dir());
+        remove_stale(&dir, SystemTime::now() + STALE + Duration::from_secs(1));
+        assert!(!abandoned.exists());
+        assert!(first.files().is_dir() && second.files().is_dir());
+        drop((first, second));
+        for folder in keep {
+            assert_eq!(std::fs::read(dir.join(folder).join("keep")).unwrap(), b"owned");
+        }
+        assert_eq!(std::fs::read_dir(&dir).unwrap().count(), keep.len());
         let _ = std::fs::remove_dir_all(&dir);
     }
 
