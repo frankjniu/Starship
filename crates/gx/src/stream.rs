@@ -144,13 +144,12 @@ struct CopiedTexture {
     format: u32,
     width: u32,
     height: u32,
-    /// Bytes of RAM it takes.
+    /// Packed size and the rows it actually occupies in RAM.
     size: u32,
-    /// Hash of the RAM the copy went to, as it was left at the copy. The copy itself is not written
-    /// there (but see `in_ram`): that RAM is cleared (see [`clear_copied`]), and while it still
-    /// holds these bytes, nothing else has been put there.
-    hash: u64,
-    /// The copy has been written to RAM as well (see [`CopiesToRam`]): `hash` is of its bytes.
+    rows: CopyRows,
+    /// A cleared copy has a known byte pattern. Only GPU-only and written-back
+    /// copies need a hash of the original or encoded data.
+    hash: Option<u64>,
     in_ram: bool,
     /// Frame the copy was last made or bound in.
     used: u64,
@@ -158,25 +157,60 @@ struct CopiedTexture {
     checked: (u64, bool),
 }
 
-/// What the RAM a copy lands on is cleared to: next to black, or to nothing, in every format, should it be drawn; and not
-/// zero, which a game may clear it to itself.
-const CLEARED: [u8; 4096] = [1; 4096];
+/// The copy overwrites earlier contents even before a GPU readback. A nonzero
+/// marker distinguishes that memory from a scene reloaded at the same address.
+const CLEARED: u8 = 1;
 
-/// Clears the `size` bytes of RAM at `address` that a copy lands on. `row` is how many lines of 32 bytes a row of its blocks
-/// takes, and `stride` how many there are from one row to the next (0: the rows are together); what is between them is not
-/// the copy's.
-///
-/// On the console the copy overwrites what was there. Left as it was, RAM did not tell when a game frees the copy and loads
-/// there the very bytes it had before: a scene that is faded out and comes back to its place. The copy was taken to be there
-/// still, and written over the scene when a texture of it was read. (Dolphin clears that memory for the same reason.)
-fn clear_copied(mem: Mem, address: u32, size: u32, row: u32, stride: u32) {
-    let lines = size / 32;
-    let (row, stride) = if stride > row { (row, stride) } else { (lines, lines.max(1)) };
-    for start in (0..lines).step_by(stride as usize) {
-        let bytes = start * 32..(start + row).min(lines) * 32;
-        for at in bytes.clone().step_by(CLEARED.len()) {
-            let len = CLEARED.len().min((bytes.end - at) as usize);
-            mem.write_bytes(address + at, &CLEARED[..len]);
+/// A packed copy is one contiguous run. For a padded copy, the last row can
+/// lie beyond the packed size. The gaps are not part of the framebuffer.
+#[derive(Clone, Copy)]
+struct CopyRows {
+    width: u32,
+    stride: u32,
+    span: u32,
+}
+
+impl CopyRows {
+    fn new(size: u32, width: u32, stride: u32) -> Self {
+        if stride <= width || size <= width || width == 0 {
+            return Self { width: size, stride: size.max(1), span: size };
+        }
+        // Size and width use the same whole texture blocks. The register
+        // holds a 10-bit stride in 32-byte units and at most 1024 rows.
+        Self { width, stride, span: (size / width - 1) * stride + width }
+    }
+
+    fn offsets(self) -> impl Iterator<Item = u32> {
+        (0..self.span).step_by(self.stride as usize)
+    }
+
+    fn clear(self, mem: Mem, address: u32) {
+        for at in self.offsets() {
+            mem.fill(address + at, CLEARED, self.width);
+        }
+    }
+
+    fn still_cleared(self, ram: &[u8]) -> bool {
+        self.offsets().all(|at| {
+            let row = &ram[at as usize..(at + self.width) as usize];
+            let (blocks, tail) = row.as_chunks::<32>();
+            tail.is_empty() && blocks.iter().all(|block| *block == [CLEARED; 32])
+        })
+    }
+
+    fn write(self, mem: Mem, address: u32, packed: &[u8]) {
+        for (at, row) in self.offsets().zip(packed.chunks_exact(self.width as usize)) {
+            mem.write_bytes(address + at, row);
+        }
+    }
+}
+
+impl CopiedTexture {
+    fn still_there(&self, ram: &[u8]) -> bool {
+        let Some(data) = ram.get(..self.rows.span as usize) else { return false };
+        match self.hash {
+            Some(hash) => texture::hash_bytes(data, 0) == hash,
+            None => self.rows.still_cleared(data),
         }
     }
 }
@@ -1099,11 +1133,11 @@ impl CommandStream {
         let max_levels = 32 - width.max(height).leading_zeros();
         let levels = if (mode0 >> 5) & 3 != 0 { ((mode1 >> 8 & 0xFF) / 16 + 1).min(max_levels) } else { 1 };
         let size: u32 = (0..levels).map(|l| texture::level_size(fmt, (width >> l).max(1), (height >> l).max(1))).sum();
-        let Some(data) = mem.bytes(address, size) else {
+        if !Mem::is_ram(address, size) {
             return TextureBinding::default();
-        };
+        }
         let binding = |id| TextureBinding { id, sampler: sampler::pack(mode0, mode1) };
-        if let Some(id) = self.copied_texture(address, fmt, width, height, data) {
+        if let Some(id) = self.copied_texture(address, fmt, width, height, mem) {
             return binding(id);
         }
         // Not a copy as it was made: if it reads a copy's memory all the same, the copy is
@@ -1111,6 +1145,8 @@ impl CommandStream {
         if self.copies_to_ram != CopiesToRam::Never {
             self.settle_copies(address, size, (fmt, width, height, levels), mem);
         }
+        // Obtain the slice after readback, which can overwrite the same guest RAM.
+        let Some(data) = mem.bytes(address, size) else { return TextureBinding::default() };
         self.note(Read::Texture, address, data);
 
         let (palette, tlut_key) = if texture::is_paletted(fmt) {
@@ -1131,16 +1167,15 @@ impl CommandStream {
     }
 
     /// The framebuffer copy at `address`, if the game reads it back in the format it was made
-    /// in and nothing else has been written over it since. `data` is the RAM there.
-    fn copied_texture(&mut self, address: u32, format: u32, width: u32, height: u32, data: &[u8]) -> Option<u64> {
+    /// in and nothing else has been written over it since. Padded copies must be read back row by row.
+    fn copied_texture(&mut self, address: u32, format: u32, width: u32, height: u32, mem: Mem) -> Option<u64> {
         let frame = self.frame_number + 1;
         let copy = self.copies.get_mut(&address)?;
-        if (copy.format, copy.width, copy.height) != (format, width, height) || self.copies_to_ram == CopiesToRam::Always {
+        if copy.rows.span != copy.size || (copy.format, copy.width, copy.height) != (format, width, height) || self.copies_to_ram == CopiesToRam::Always {
             return None;
         }
         if copy.checked.0 != frame {
-            let size = texture::level_size(format, width, height) as usize;
-            copy.checked = (frame, data.get(..size).is_some_and(|d| texture::hash_bytes(d, 0) == copy.hash));
+            copy.checked = (frame, mem.bytes(address, copy.size).is_some_and(|data| copy.still_there(data)));
         }
         if !copy.checked.1 {
             self.retired.push(copy.id);
@@ -1160,7 +1195,7 @@ impl CommandStream {
         let found: Vec<u32> = self
             .copies
             .iter()
-            .filter(|&(&at, copy)| u64::from(at) < end && u64::from(address) < u64::from(at) + u64::from(copy.size) && !copy.in_ram)
+            .filter(|&(&at, copy)| u64::from(at) < end && u64::from(address) < u64::from(at) + u64::from(copy.rows.span) && !copy.in_ram)
             .map(|(&at, _)| at)
             .collect();
         for at in found {
@@ -1189,8 +1224,8 @@ impl CommandStream {
         if copy.in_ram {
             return true;
         }
-        let (id, format, width, height, size, hash) = (copy.id, copy.format, copy.width, copy.height, copy.size, copy.hash);
-        if !mem.bytes(address, size).is_some_and(|ram| texture::hash_bytes(ram, 0) == hash) {
+        let (id, format, width, height, size, rows) = (copy.id, copy.format, copy.width, copy.height, copy.size, copy.rows);
+        if !mem.bytes(address, rows.span).is_some_and(|ram| copy.still_there(ram)) {
             self.retired.push(id);
             self.copies.remove(&address);
             return false;
@@ -1209,10 +1244,19 @@ impl CommandStream {
             return false;
         };
         self.readback_failures = 0;
-        mem.write_bytes(address, &bytes);
+        // The CPU may have reloaded the scene while the GPU was answering.
+        if !self.copies.get(&address).is_some_and(|c| c.id == id && mem.bytes(address, rows.span).is_some_and(|ram| c.still_there(ram))) {
+            if self.copies.get(&address).is_some_and(|c| c.id == id) {
+                self.retired.push(id);
+                self.copies.remove(&address);
+            }
+            return false;
+        }
+        rows.write(mem, address, &bytes);
         let frame = self.frame_number + 1;
         if let Some(copy) = self.copies.get_mut(&address) {
-            copy.hash = texture::hash_bytes(&bytes, 0);
+            // Padded copies are read as RAM from here on, never bound directly.
+            copy.hash = (rows.span == size).then(|| texture::hash_bytes(&bytes, 0));
             copy.in_ram = true;
             copy.checked = (frame, true);
         }
@@ -1674,7 +1718,7 @@ impl CommandStream {
     }
 
     /// A copy to a texture. The texture the game will read back is made on the GPU, at the
-    /// address the copy goes to; RAM is only cleared (see [`clear_copied`]).
+    /// address the copy goes to; RAM is only cleared (see [`CopyRows::clear`]).
     fn copy_to_texture(&mut self, source: Rect, execute: u32, filter: CopyFilter, mem: Mem) {
         let format = (execute >> 4 & 7) | (execute >> 3 & 1) << 3;
         let half = execute >> 9 & 1 != 0;
@@ -1690,7 +1734,10 @@ impl CommandStream {
         // has them.)
         let size = texture_format.map_or(0, |f| texture::level_size(f, width, height));
         let same = |c: &CopiedTexture| Some((c.format, c.width, c.height)) == texture_format.map(|f| (f, width, height));
-        let end = address as u64 + size.max(1) as u64;
+        let row = texture_format.map_or(0, |f| texture::level_size(f, width, 1));
+        let stride = if self.copies_to_ram == CopiesToRam::Never { 0 } else { (self.bp[bp::COPY_STRIDE] & 0x3ff) * 32 };
+        let rows = CopyRows::new(size, row, stride);
+        let end = address as u64 + rows.span.max(1) as u64;
         let mut reused = None;
         let retired = &mut self.retired;
         self.copies.retain(|&at, c| {
@@ -1698,7 +1745,7 @@ impl CommandStream {
                 reused = Some(c.id);
                 return true;
             }
-            let overlaps = (at as u64) < end && address as u64 <= at as u64 + c.size.max(1) as u64 - 1;
+            let overlaps = (at as u64) < end && (address as u64) < at as u64 + c.rows.span.max(1) as u64;
             if overlaps {
                 retired.push(c.id);
             }
@@ -1708,7 +1755,7 @@ impl CommandStream {
         let Some(texture_format) = texture_format else {
             return;
         };
-        if mem.bytes(address, size).is_none() {
+        if !Mem::is_ram(address, rows.span) {
             if let Some(id) = reused {
                 self.retired.push(id);
                 self.copies.remove(&address);
@@ -1720,14 +1767,15 @@ impl CommandStream {
             self.next_copy += 1;
             COPY_ID | self.next_copy
         });
-        if self.copies_to_ram != CopiesToRam::Never {
-            let row = texture::level_size(texture_format, width, 1) / 32;
-            clear_copied(mem, address, size, row, self.bp[bp::COPY_STRIDE] & 0x3FF);
-        }
-        let hash = texture::hash_bytes(mem.bytes(address, size).unwrap_or_default(), 0);
+        let hash = if self.copies_to_ram == CopiesToRam::Never {
+            mem.bytes(address, size).map(|data| texture::hash_bytes(data, 0))
+        } else {
+            rows.clear(mem, address);
+            None
+        };
         self.copies.insert(
             address,
-            CopiedTexture { id, format: texture_format, width, height, size, hash, in_ram: false, used: frame, checked: (frame, true) },
+            CopiedTexture { id, format: texture_format, width, height, size, rows, hash, in_ram: false, used: frame, checked: (frame, true) },
         );
         let depth = self.bp[bp::PE_CONTROL] & 7 == 3;
         let detail = if depth { CopyDetail::Internal } else { self.copy_detail(source) };
@@ -1990,7 +2038,7 @@ mod tests {
 
     /// Whether a copy went to this memory, and was not written there.
     fn only_cleared(mem: Mem, address: u32, size: u32) -> bool {
-        mem.bytes(address, size).unwrap().iter().all(|&b| b == CLEARED[0])
+        mem.bytes(address, size).unwrap().iter().all(|&b| b == CLEARED)
     }
 
     fn collect(gx: &mut CommandStream) -> Arc<Mutex<Vec<Frame>>> {
@@ -2177,7 +2225,16 @@ mod tests {
         s.extend(copy(address, 64, 32, A8));
         gx.write(&s, mem, &mut Vec::new());
         let written = |line: u32| mem.bytes(address + 32 * line, 32).unwrap();
-        assert!((0..64).all(|line| *written(line) == [if line % 16 < 8 { CLEARED[0] } else { 0 }; 32]));
+        assert!((0..128).all(|line| *written(line) == [if line % 16 < 8 { CLEARED } else { 0 }; 32]));
+        // The last row starts well beyond the end of the packed data. Neither
+        // checking nor writing it may interpret the gaps as part of the copy.
+        mem.fill(address + 8 * 32, 0x77, 8 * 32);
+        let frames = collect_answering(&mut gx, [0x50; 4]);
+        gx.settle_copies(address + 112 * 32, 32, (texture::format::I8, 8, 4, 1), mem);
+        assert_eq!(*written(112), [0x50; 32]);
+        assert_eq!(*written(8), [0x77; 32]);
+        assert_eq!(*written(120), [0; 32]);
+        assert_eq!(frames.lock().unwrap().len(), 1);
     }
 
     #[test]
