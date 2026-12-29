@@ -84,7 +84,7 @@ impl State {
         entries.push((Act::InstallByItself, MenuItem::new("Install by Itself").value(on_off(settings.install_by_itself))));
         entries.push((Act::Follow, MenuItem::new("Follow").value(settings.follow.label())));
         // What an update builds and fetches. Not while one runs: it has begun with what was chosen.
-        let wanted = u.wanted_shown();
+        let wanted = u.wanted_shown(self.settings.graphics.hd_textures);
         let choosable = can && !u.updating();
         entries.push((Act::HdPack, MenuItem::new("HD Texture Pack").value(on_off(wanted.hd)).enabled(choosable)));
         // The pack itself, from a checkout and from a copy the setup program made. (Not while an
@@ -141,9 +141,9 @@ impl State {
                         self.updates.status = Status::Idle;
                     }
                 }
-                Act::HdPack => self.updates.toggle(Part::Hd),
+                Act::HdPack => self.updates.toggle(Part::Hd, self.settings.graphics.hd_textures),
                 Act::Pack => self.hd_menu_pressed(),
-                Act::Dlss => self.updates.toggle(Part::Dlss),
+                Act::Dlss => self.updates.toggle(Part::Dlss, self.settings.graphics.hd_textures),
                 Act::Back => self.go(Screen::Home, cx.time),
             }
         }
@@ -250,7 +250,7 @@ impl State {
         if u.can_update() {
             rows.space(8.0);
             rows.heading(ui, cx, "What an update builds");
-            let wanted = u.wanted_shown();
+            let wanted = u.wanted_shown(self.settings.graphics.hd_textures);
             pair(ui, cx, rows, "HD texture pack", on_off(wanted.hd), color::TEXT);
             let hd = if wanted.hd {
                 format!("An update makes the HD texture pack too, or finishes it: {HD_TIME}.")

@@ -94,6 +94,9 @@ pub struct Updates {
     /// What the player chose to have built and fetched (the HD texture pack, the kits), as the
     /// checkout keeps it; the build command reads the same file.
     pub choices: Choices,
+    // An explicit HD request in the current Updates screen can override a
+    // disabled graphics setting. A past build or interrupted pack cannot.
+    hd_requested: bool,
     /// Why a choice could not be kept.
     pub choices_error: Option<String>,
     /// Whether this PC has an NVIDIA graphics card, found on a thread of its own (it asks
@@ -154,6 +157,7 @@ impl Updates {
             status,
             left: None,
             wanted_shown: Default::default(),
+            hd_requested: false,
             change: Default::default(),
             // (A copy's version is the launcher's own: nothing to ask git.)
             installed: by_setup.then(copy::installed),
@@ -193,15 +197,16 @@ impl Updates {
 
     /// The same for the screen, which shows it in every picture: asked of the drive (the pack's
     /// list, the kits) once a second.
-    pub fn wanted_shown(&self) -> Wanted {
-        match self.wanted_shown.get() {
+    pub fn wanted_shown(&self, enabled: bool) -> Wanted {
+        let wanted = match self.wanted_shown.get() {
             Some((at, wanted)) if at.elapsed() < Duration::from_secs(1) => wanted,
             _ => {
                 let wanted = self.wanted();
                 self.wanted_shown.set(Some((Instant::now(), wanted)));
                 wanted
             }
-        }
+        };
+        update_parts(self.choices, wanted, !self.hd_requested, enabled).1
     }
 
     /// The update that was broken off, and can be gone on with or back from.
@@ -223,13 +228,17 @@ impl Updates {
 
     /// Turns a part of the build on or off, and keeps the choice in the checkout for the build
     /// command and the next update. Turning one off removes nothing that is built.
-    pub fn toggle(&mut self, part: Part) {
+    pub fn toggle(&mut self, part: Part, hd_enabled: bool) {
         let Ok(dir) = self.checkout.clone() else { return };
         self.reread_choices();
         let mut chosen = self.choices;
-        chosen.set(part, !self.wanted().get(part));
+        let next = !self.wanted_shown(hd_enabled).get(part);
+        chosen.set(part, next);
         match chosen.write(&dir) {
             Ok(()) => {
+                if part == Part::Hd {
+                    self.hd_requested = next && !hd_enabled;
+                }
                 self.choices = chosen;
                 self.choices_error = None;
                 self.wanted_shown.set(None);
@@ -381,7 +390,7 @@ impl Updates {
             return;
         }
         self.reread_choices();
-        let (choices, wanted) = update_parts(self.choices, self.wanted(), automatic, settings.graphics.hd_textures);
+        let (choices, wanted) = update_parts(self.choices, self.wanted(), automatic || !self.hd_requested, settings.graphics.hd_textures);
         let plan = if self.by_setup {
             Ok(Plan::for_copy(&dir, settings_path, &choices, &wanted, Updates::game_for_copy(&dir, settings).as_deref()))
         } else {
@@ -532,11 +541,11 @@ impl Updates {
     }
 }
 
-/// A startup update should not spend hours making textures the player has
+/// An update should not spend hours making textures the player has
 /// switched off. Pass --no-hd explicitly so setup cannot infer a build from a
-/// partial pack. Leave a manual update under the Updates screen's control.
-fn update_parts(mut choices: Choices, mut wanted: Wanted, automatic: bool, hd_enabled: bool) -> (Choices, Wanted) {
-    if automatic && !hd_enabled && wanted.hd {
+/// partial pack. Only an explicit manual pack request can override this.
+fn update_parts(mut choices: Choices, mut wanted: Wanted, skip_unrequested: bool, hd_enabled: bool) -> (Choices, Wanted) {
+    if skip_unrequested && !hd_enabled {
         choices.hd = Some(false);
         wanted.hd = false;
     }
@@ -741,6 +750,7 @@ pub fn run_from_command_line(settings_path: &Path, install: bool) -> i32 {
     }
     let choices = Choices::read(&checkout);
     let wanted = choices.wanted(&checkout, choices.dlss.is_none() && sb4_hd::choices::nvidia_card());
+    let (choices, wanted) = update_parts(choices, wanted, true, settings.graphics.hd_textures);
     let plan = if by_setup {
         Ok(Plan::for_copy(&checkout, settings_path, &choices, &wanted, Updates::game_for_copy(&checkout, &settings).as_deref()))
     } else {
@@ -950,6 +960,19 @@ mod tests {
             assert_eq!(update_parts(choices, wanted, false, false), (choices, wanted));
             assert_eq!(update_parts(choices, wanted, true, true), (choices, wanted));
         }
+    }
+
+    #[test]
+    fn disabled_hd_requires_a_fresh_explicit_request_even_for_manual_updates() {
+        let f = Fixture::new("hd-manual");
+        let mut state = state_for(&f);
+        let u = &mut state.updates;
+        u.toggle(Part::Hd, false);
+        assert!(u.wanted_shown(false).hd);
+        assert!(!update_parts(u.choices, u.wanted(), true, false).1.hd);
+        u.toggle(Part::Hd, false);
+        assert!(!u.wanted_shown(false).hd);
+        assert_eq!(update_parts(Choices::default(), Wanted::default(), true, false).0.hd, Some(false));
     }
 
     #[test]
