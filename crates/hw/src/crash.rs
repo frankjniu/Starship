@@ -1681,7 +1681,10 @@ mod tests {
         assert!(text.contains(&format!("{read} guest physical address 0x02000000")), "{text}");
         // The log the child's messages went to is read back, on the systems that can.
         #[cfg(any(target_os = "macos", target_os = "linux", target_os = "android"))]
-        assert!(text.contains("  [crash] guest read of physical 0x02000000"), "{text}");
+        {
+            let access = if wsl1 { "access to" } else { "read of" };
+            assert!(text.contains(&format!("  [crash] guest {access} physical 0x02000000")), "{text}");
+        }
         let (status, text) = fail_in_a_child("abort");
         assert_eq!(status.signal(), Some(libc::SIGABRT), "{status:?}");
         assert!(text.contains("abort() was called"), "{text}");
