@@ -1187,6 +1187,20 @@ pub struct RayTracing {
 pub const TRACED_TEXTURES: u32 = 4096;
 pub const TRACED_SAMPLERS: u32 = 512;
 
+/// Give the user the failed step. An adapter can support Vulkan 1.3 and
+/// still have no graphics queue that presents to the current window.
+fn no_present_device(vr: bool, listed: usize, compatible: bool) -> &'static str {
+    if vr {
+        "the GPU the headset is on has no Vulkan 1.3 or cannot draw to this window"
+    } else if listed == 0 {
+        "Vulkan found no GPUs. Check the installed graphics driver."
+    } else if !compatible {
+        "the driver reports no GPU with Vulkan 1.3. Check the GPU versions in game.log."
+    } else {
+        "Vulkan 1.3 is available, but no graphics queue can present to this window. See game.log."
+    }
+}
+
 /// How much a graphics card of `kind` named `name` is preferred: the one the settings name
 /// (`wanted`) before any other, then a discrete card, then one built into the processor.
 fn pick_score(kind: vk::PhysicalDeviceType, name: &str, wanted: &str) -> i32 {
@@ -1595,32 +1609,41 @@ impl Gpu {
         sb4_perf::milestone("window surface made, graphics cards listed");
         let mut best: Option<(vk::PhysicalDevice, u32, i32)> = None;
         let mut device_names = Vec::new();
+        let mut compatible = false;
         for &pd in &devices {
             let props = unsafe { instance.get_physical_device_properties(pd) };
+            let name = unsafe { CStr::from_ptr(props.device_name.as_ptr()) }.to_string_lossy();
             if props.api_version < vk::API_VERSION_1_3 {
+                eprintln!("[render] {name}: Vulkan {}.{} reported, 1.3 needed", vk::api_version_major(props.api_version), vk::api_version_minor(props.api_version));
                 continue;
             }
-            let name = unsafe { CStr::from_ptr(props.device_name.as_ptr()) }.to_string_lossy().into_owned();
+            compatible = true;
+            let mut can_present = false;
             let families = unsafe { instance.get_physical_device_queue_family_properties(pd) };
             for (i, f) in families.iter().enumerate() {
-                let present = unsafe { surface_fn.get_physical_device_surface_support(pd, i as u32, surface) }.unwrap_or(false);
-                if f.queue_flags.contains(vk::QueueFlags::GRAPHICS) && present {
+                if !f.queue_flags.contains(vk::QueueFlags::GRAPHICS) {
+                    continue;
+                }
+                let present = unsafe { surface_fn.get_physical_device_surface_support(pd, i as u32, surface) }.unwrap_or_else(|err| {
+                    eprintln!("[render] {name}: surface query for queue {i} failed ({err:?})");
+                    false
+                });
+                if present {
+                    can_present = true;
                     let score = pick_score(props.device_type, &name, wanted);
                     if best.is_none_or(|b| score > b.2) {
                         best = Some((pd, i as u32, score));
                     }
-                    if !device_names.contains(&name) {
-                        device_names.push(name.clone());
-                    }
                     break;
                 }
             }
+            if !can_present {
+                eprintln!("[render] {name}: no graphics queue can present to the current window");
+            } else if !device_names.iter().any(|known| known == name.as_ref()) {
+                device_names.push(name.into_owned());
+            }
         }
-        let (physical, queue_family, _) = best.ok_or(if host.is_some() {
-            "the GPU the headset is on has no Vulkan 1.3 or cannot draw to this window"
-        } else {
-            "no GPU with Vulkan 1.3 can draw to this window"
-        })?;
+        let (physical, queue_family, _) = best.ok_or_else(|| no_present_device(host.is_some(), devices.len(), compatible))?;
         let timestamp_bits = unsafe { instance.get_physical_device_queue_family_properties(physical) }
             .get(queue_family as usize)
             .map_or(0, |f| f.timestamp_valid_bits);
@@ -2975,6 +2998,14 @@ mod tests {
         assert_eq!(pick(&sdr, Wanted::Hdr, false), Some((F::B8G8R8A8_UNORM, C::SRGB_NONLINEAR, Signal::Sdr)));
         assert_eq!(pick(&sdr[..1], Wanted::Sdr8, false).map(|p| p.0), Some(F::B8G8R8A8_SRGB));
         assert_eq!(pick(&[], Wanted::Sdr8, false), None);
+    }
+
+    #[test]
+    fn unavailable_vulkan_and_a_window_that_cannot_present_are_distinct() {
+        assert!(no_present_device(false, 0, false).contains("no GPUs"));
+        assert!(no_present_device(false, 1, false).contains("no GPU with Vulkan 1.3"));
+        assert!(no_present_device(false, 2, true).contains("1.3 is available"));
+        assert!(no_present_device(true, 1, true).contains("headset"));
     }
 
     #[test]
