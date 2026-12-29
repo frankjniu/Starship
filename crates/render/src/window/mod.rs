@@ -2243,7 +2243,7 @@ impl App {
         vr.see_head(views.as_ref());
         // (The game's frame the eyes see: the one drawn towards, or, with no pictures drawn between
         // the game's frames or while it is fast-forwarded, the last that came.)
-        let head = self.pace.latest().and_then(|f| f.vr_head).filter(|_| vr.dive);
+        let head = self.pace.latest().and_then(|f| f.vr_head).filter(|_| vr.immersive);
         let panel = vr.pointer_screen();
         // (The settings menu, while open, is on the panel straight ahead of the seat.)
         let menu_open = self.menu.menu.is_open();

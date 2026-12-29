@@ -452,10 +452,16 @@ pub(crate) fn see_world_map(c: &Cpu) {
 #[unsafe(no_mangle)]
 pub fn hle_camera_view(c: &mut Cpu) {
     orig_fn_8001ce60(c);
-    let on = sb4_input::vr_view() == sb4_input::VR_FULL_DIVE;
+    let mode = sb4_input::vr_view();
+    let on = mode == sb4_input::VR_FULL_DIVE;
+    let follow = (mode == sb4_input::VR_IMMERSIVE).then(sb4_input::immersive_follow).flatten();
+    if follow.is_none() && WAS_FOLLOWING.load(Ordering::Relaxed) {
+        WAS_FOLLOWING.store(false, Ordering::Relaxed);
+        *BASE.lock().unwrap() = None;
+    }
     // (A second player's window camera is let go of here too: a full dive left while the
     // headset had no head pose has no field of view of its own to come back from.)
-    if !on && !BODY_HIDDEN.load(Ordering::Relaxed) && !BODY_MARKED.load(Ordering::Relaxed) && DIVE_FOVY.lock().unwrap().is_none() {
+    if !on && follow.is_none() && !BODY_HIDDEN.load(Ordering::Relaxed) && !BODY_MARKED.load(Ordering::Relaxed) && DIVE_FOVY.lock().unwrap().is_none() {
         *FACING.lock().unwrap() = None;
         head_used(None);
         return;
@@ -477,8 +483,48 @@ pub fn hle_camera_view(c: &mut Cpu) {
         if mario_is_there(c) {
             body_shown(c, true);
         }
+        if let Some((amount, aim)) = follow {
+            WAS_FOLLOWING.store(true, Ordering::Relaxed);
+            if immersive(c, amount, aim).is_none() {
+                *BASE.lock().unwrap() = None;
+            }
+        }
     }
     c.r[1] = saved;
+}
+
+static BASE: Mutex<Option<crate::comfort::Base>> = Mutex::new(None);
+static WAS_FOLLOWING: AtomicBool = AtomicBool::new(false);
+
+/// Keep the third-person camera origin. Turning the actual projection with
+/// the head also turns the game’s picking plane. The renderer removes this
+/// same rotation from both eyes and the controller ray once per frame.
+fn immersive(c: &mut Cpu, amount: f32, aim: bool) -> Option<()> {
+    let (q, across) = sb4_input::vr_head()?;
+    if !q.iter().all(|v| v.is_finite()) || !across.is_finite() || across <= 0.0
+        || !mario_is_there(c) || call(c, fn_8001d390, 0, 0) & 0xff != 0 || call(c, fn_80020b80, 0, 0) & 0xff != 0 {
+        return None;
+    }
+    let holder = call(c, fn_8045a970, 0, 0);
+    let context = call(c, fn_80459a00, holder, CAMERA_CONTEXT);
+    if !crate::warp::points(context, INVERSE_VIEW + 48) {
+        return None;
+    }
+    let original = std::array::from_fn(|i| c.mem.rf32(context + INVERSE_VIEW + i as u32 * 4));
+    let mut last = BASE.lock().unwrap();
+    let base = crate::comfort::Base::follow(original, *last, amount)?;
+    *last = Some(base);
+    drop(last);
+    let (view, inverse) = view_at(base.eye, base.forward, base.up, aim.then_some(q));
+    for k in 0..12 {
+        c.mem.wf32(context + VIEW + k as u32 * 4, view[k]);
+        c.mem.wf32(context + INVERSE_VIEW + k as u32 * 4, inverse[k]);
+    }
+    if aim {
+        *DIVE_FOVY.lock().unwrap() = Some(fovy_for(across));
+        head_used(Some(q));
+    }
+    Some(())
 }
 
 /// A frame whose camera is not put at Mario's eyes after all: the renderer is told no head turned

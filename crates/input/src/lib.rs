@@ -1931,6 +1931,22 @@ pub fn set_vr_view(view: u8) {
     VR_VIEW.store(view, std::sync::atomic::Ordering::Relaxed);
 }
 
+static IMMERSIVE_FOLLOW: std::sync::atomic::AtomicU32 = std::sync::atomic::AtomicU32::new(u32::MAX);
+
+/// Store both settings together. The sign bit selects head-relative targeting
+/// independently of camera smoothing, including at zero follow.
+pub fn set_immersive_follow(amount: Option<f32>, aim: bool) {
+    let bits = amount.filter(|v| v.is_finite()).map_or(u32::MAX, |v| {
+        v.clamp(0.0, 1.0).copysign(if aim { -1.0 } else { 1.0 }).to_bits()
+    });
+    IMMERSIVE_FOLLOW.store(bits, std::sync::atomic::Ordering::Relaxed);
+}
+
+pub fn immersive_follow() -> Option<(f32, bool)> {
+    let amount = f32::from_bits(IMMERSIVE_FOLLOW.load(std::sync::atomic::Ordering::Relaxed));
+    amount.is_finite().then_some((amount.abs(), amount.is_sign_negative()))
+}
+
 static VR_HEAD: std::sync::Mutex<Option<([f32; 4], f32)>> = std::sync::Mutex::new(None);
 
 /// VR: the head's turn now, as a quaternion (x, y, z, w) in the seat's space (-z ahead, y up),

@@ -698,6 +698,12 @@ pub fn vr_page(ui: &Ui, cx: &Cx, rows: &mut Rows, page: VrPage) {
         |v| if v >= 0.995 { "Life size".to_string() } else { format!("{:.0}% of life size", v * 100.0) },
         true,
     );
+    if vr.view == VrView::Immersive {
+        switch_row(ui, cx, rows, "Aim around you", "vr_immersive_aim", &mut vr.immersive_aim);
+        slider_row(ui, cx, rows, "Automatic camera motion", "vr_camera_follow", &mut vr.camera_follow,
+            (0.0, 1.0, 0.05, 0.05), |v| format!("{:.0}%", v * 100.0), true);
+        rows.note(ui, cx, "At zero the camera follows your position without automatic turns. Head tracking stays live.", color::FAINT);
+    }
     let note = if vr.view == VrView::Immersive {
         "Immersive keeps its own world size. A smaller world makes camera movement feel shorter."
     } else {

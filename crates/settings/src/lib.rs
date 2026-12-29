@@ -2441,6 +2441,9 @@ pub struct VrSettings {
     pub world_size: f32,
     /// Immersive has its own scale so existing players keep the original view.
     pub immersive_world_size: f32,
+    /// In Immersive the game camera can follow the headset while keeping its position.
+    pub immersive_aim: bool,
+    pub camera_follow: f32,
 }
 
 impl Default for VrSettings {
@@ -2464,6 +2467,8 @@ impl Default for VrSettings {
             two_players: false,
             world_size: 0.8,
             immersive_world_size: 1.0,
+            immersive_aim: false,
+            camera_follow: 1.0,
         }
     }
 }
@@ -2545,6 +2550,7 @@ impl VrSettings {
         self.turn_speed = fix(self.turn_speed, VR_TURN_SPEED, defaults.turn_speed);
         self.vignette = fix(self.vignette, (0.0, 1.0), defaults.vignette);
         self.world_size = fix(self.world_size, VR_WORLD_SIZE, defaults.world_size);
+        self.camera_follow = fix(self.camera_follow, (0.0, 1.0), defaults.camera_follow);
         self.immersive_world_size = fix(self.immersive_world_size, VR_WORLD_SIZE, defaults.immersive_world_size);
         if !VR_SNAP_ANGLES.contains(&self.snap_angle) {
             self.snap_angle = defaults.snap_angle;

@@ -9,6 +9,7 @@ extern crate sb4_runtime;
 mod android;
 mod ctl;
 mod hooks;
+mod comfort;
 mod full_dive;
 mod menus;
 mod messages;

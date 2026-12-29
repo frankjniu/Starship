@@ -326,7 +326,9 @@ impl Vr {
 
     /// Full dive: hands the game the head's turn and how wide the headset sees, for its camera.
     pub fn see_head(&mut self, views: Option<&[sb4_xr::View; 2]>) {
-        match views.filter(|_| self.dive) {
+        let follow = self.immersive && !self.dive && (self.settings.immersive_aim || self.settings.camera_follow < 1.0);
+        sb4_input::set_immersive_follow((follow && views.is_some()).then_some(self.settings.camera_follow), self.settings.immersive_aim);
+        match views.filter(|_| self.dive || follow) {
             Some(views) => {
                 let (head, across) = head_of(views);
                 sb4_input::set_vr_head(Some((head, across)));
