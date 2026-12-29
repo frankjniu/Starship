@@ -45,7 +45,7 @@ impl Conv {
         let [_, _, h, w] = x.dims();
         let [out, per_group, k, _] = self.weight.dims();
         // (A depthwise convolution is small.)
-        let pieces = if self.groups == 1 { dispatch::rows(h * w * out * per_group * k * k, h) } else { vec![0..h] };
+        let pieces = dispatch::rows(if self.groups == 1 { h * w * out * per_group * k * k } else { 0 }, h);
         if pieces.len() == 1 {
             return conv2d(x, self.weight.clone(), self.bias.clone(), options);
         }
@@ -55,7 +55,6 @@ impl Conv {
         let padded = if p == 0 { x } else { x.pad([(p, p), (p, p)], PadMode::Constant(0.0)) };
         let options = ConvOptions::new([1, 1], [0, 0], [1, 1], 1);
         let parts = pieces
-            .into_iter()
             .map(|rows| conv2d(padded.clone().slice_dim(2, rows.start..rows.end + 2 * p), self.weight.clone(), self.bias.clone(), options.clone()))
             .collect();
         Tensor::cat(parts, 2)
@@ -80,12 +79,11 @@ impl Linear {
         let dims = x.dims();
         let [_, out] = self.weight_t.dims();
         // Some tokens at a time (see `dispatch`).
-        let pieces = if D >= 2 { dispatch::rows(dims.iter().product::<usize>() * out, dims[D - 2]) } else { vec![0..1] };
+        let pieces = dispatch::rows(dims.iter().product::<usize>() * out, if D >= 2 { dims[D - 2] } else { 1 });
         if pieces.len() == 1 {
             return burn::tensor::module::linear(x, self.weight_t.clone(), self.bias.clone());
         }
         let parts = pieces
-            .into_iter()
             .map(|rows| burn::tensor::module::linear(x.clone().slice_dim(D - 2, rows), self.weight_t.clone(), self.bias.clone()))
             .collect();
         Tensor::cat(parts, D - 2)

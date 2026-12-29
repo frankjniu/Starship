@@ -25,14 +25,20 @@ fn limit() -> usize {
 
 /// The pieces a layer of `macs` multiply-adds over `len` rows is cut into: ranges of rows that
 /// cover `0..len`, each of about [`DISPATCH_MACS`], and one where it need not be cut.
-pub fn rows(macs: usize, len: usize) -> Vec<Range<usize>> {
+pub fn rows(macs: usize, len: usize) -> impl ExactSizeIterator<Item = Range<usize>> {
     spans(macs, len, limit())
 }
 
-fn spans(macs: usize, len: usize, limit: usize) -> Vec<Range<usize>> {
-    let parts = if limit == 0 { 1 } else { macs.div_ceil(limit).clamp(1, len.max(1)) };
-    let step = len.div_ceil(parts).max(1);
-    (0..len.max(1)).step_by(step).map(|from| from..(from + step).min(len)).collect()
+// Bound rows per dispatch, rather than rounding the number of pieces and
+// then rounding up the size of each one. The latter can exceed the budget
+// by almost a row. A single indivisible row is the only exception.
+fn spans(macs: usize, len: usize, limit: usize) -> impl ExactSizeIterator<Item = Range<usize>> {
+    let step = if limit == 0 || macs <= limit || len <= 1 {
+        len.max(1)
+    } else {
+        (limit / macs.div_ceil(len)).max(1)
+    };
+    (0..len.max(1)).step_by(step).map(move |from| from..from.saturating_add(step).min(len))
 }
 
 #[cfg(test)]
@@ -41,10 +47,10 @@ mod tests {
 
     #[test]
     fn small_layers_stay_whole_and_large_ones_are_cut_into_even_pieces_that_cover_every_row() {
-        assert_eq!(spans(1_000, 160, 1_700), vec![0..160]);
+        assert!(spans(1_000, 160, 1_700).eq(std::iter::once(0..160)));
         assert_eq!(spans(7_460_000_000, 160, DISPATCH_MACS).len(), 5);
         for (macs, len) in [(7_460_000_000usize, 160usize), (47_000_000_000, 321), (1_700_000_001, 7), (10_000_000_000, 3)] {
-            let pieces = spans(macs, len, DISPATCH_MACS);
+            let pieces: Vec<_> = spans(macs, len, DISPATCH_MACS).collect();
             assert_eq!(pieces.first().map(|p| p.start), Some(0));
             assert_eq!(pieces.last().map(|p| p.end), Some(len));
             assert!(pieces.windows(2).all(|w| w[0].end == w[1].start), "{pieces:?}");
@@ -52,6 +58,23 @@ mod tests {
         }
         // Never more pieces than rows, and none cut where the limit is 0.
         assert_eq!(spans(10_000_000_000, 3, DISPATCH_MACS).len(), 3);
-        assert_eq!(spans(10_000_000_000, 160, 0), vec![0..160]);
+        assert!(spans(10_000_000_000, 160, 0).eq(std::iter::once(0..160)));
+    }
+
+    #[test]
+    fn odd_heights_never_round_the_dispatch_above_its_budget() {
+        // Five 40-MAC rows did not fit in two 100-MAC dispatches.
+        assert!(spans(200, 5, 100).eq([0..2, 2..4, 4..5]));
+        for len in 1..=128 {
+            for per in [1, 7, 20, 33, 50, 101] {
+                let mut end = 0;
+                for block in spans(len * per, len, 100) {
+                    assert_eq!(block.start, end);
+                    assert!(block.len() == 1 || block.len() * per <= 100);
+                    end = block.end;
+                }
+                assert_eq!(end, len);
+            }
+        }
     }
 }
