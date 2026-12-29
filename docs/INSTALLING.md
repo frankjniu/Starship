@@ -63,43 +63,34 @@ archive is not read (unpack it first, then give setup the disc image or folder t
 
 ## Installing
 
-The simplest way is the setup program, one file that does everything. From the repository's
-Releases page, download the one for your system:
+Download the setup program for your system from [FaceShip 1.1.5](https://github.com/tangerineturtle1/Faceship/releases/tag/v1.1.5).
+You can check its SHA-256 hash against the [published checksums](https://github.com/tangerineturtle1/Faceship/releases/download/v1.1.5/SHA256SUMS.txt).
 
-- Windows 10 and 11: `FaceShip-Setup-v1.1.4-windows-x64.exe`
-- Linux, x86-64 (experimental): `FaceShip-Setup-v1.1.4-linux-x86_64.AppImage`
-- macOS, Apple Silicon (experimental): `FaceShip-Setup-v1.1.4-macos-arm64.zip`
+- **Windows 10 and 11** — [`FaceShip-Setup-v1.1.5-windows-x64.exe`](https://github.com/tangerineturtle1/Faceship/releases/download/v1.1.5/FaceShip-Setup-v1.1.5-windows-x64.exe)
+- **Linux x86-64 and Steam Deck** — [`FaceShip-Setup-v1.1.5-linux-x86_64.AppImage`](https://github.com/tangerineturtle1/Faceship/releases/download/v1.1.5/FaceShip-Setup-v1.1.5-linux-x86_64.AppImage) or the [standalone executable](https://github.com/tangerineturtle1/Faceship/releases/download/v1.1.5/FaceShip-Setup-v1.1.5-linux-x86_64)
+- **macOS on Apple Silicon** — [`FaceShip-Setup-v1.1.5-macos-arm64.zip`](https://github.com/tangerineturtle1/Faceship/releases/download/v1.1.5/FaceShip-Setup-v1.1.5-macos-arm64.zip)
 
-For Android there is an app beside them, and a computer is needed too: see [Android](#android).
+For [Android](#android), install the app on your device and use a desktop setup program to prepare your bundle.
 
 Put your disc image (or extracted game folder) beside it, or leave it in your Downloads, Desktop
 or Documents folder, and start it:
 
-- **Windows:** double-click it. It is not signed, so Windows may say "Windows protected your
-  PC": choose More info, then Run anyway.
-- **Linux:** allow it to run as a program (in the file manager's Properties, or
-  `chmod +x FaceShip-Setup-v1.1.4-linux-x86_64.AppImage` in a terminal), then double-click it or
-  start it from a terminal. Its window needs Vulkan; where none can open, it asks in a terminal
-  instead. It is an AppImage, which runs in place through the system's FUSE; where there is none,
-  start it from a terminal with `--appimage-extract-and-run` after its name.
+- **Windows** — Double-click the setup program. The executable is unsigned and Windows may display a warning.
+- **Linux** — Allow the downloaded file to run as a program in your file manager's Properties. If you use the
+  AppImage, you can also run `chmod +x FaceShip-Setup-v1.1.5-linux-x86_64.AppImage` in a terminal.
+  Launch setup from the file manager or terminal. The window needs Vulkan. If it cannot open,
+  use a terminal to answer the prompts. Without FUSE, use the standalone executable or run
+  the AppImage with `--appimage-extract-and-run`.
   On a Steam Deck, do this in Desktop Mode (Steam button, Power, Switch to Desktop). Playing in
   Game Mode still needs device testing. For a library mismatch that happens only inside
   Steam, close Steam and run `target/release/sb4 steam --native` from the installed
   checkout. Choose **FaceShip (Native)** after restarting Steam. Leave Proton off. This optional entry point clears the inherited Linux library search
   path and preloads for the launcher and its children. The Steam overlay can be unavailable.
   To go back, start the normal launcher directly.
-- **macOS:** the download is a zip with one app in it, `FaceShip Setup`. Safari unpacks it by
-  itself; otherwise double-click the zip. Then double-click `FaceShip Setup`. It is not signed
-  with an Apple developer account, so the first time macOS says it could not verify it and
-  does not open it: press Done, open System Settings, Privacy & Security, scroll down to
-  "FaceShip Setup was blocked", press Open Anyway and confirm. (On macOS 14 and older:
-  right-click the app, Open, Open.) After that a double-click starts it. The same from
-  Terminal, in the folder it was downloaded to:
-  `xattr -dr com.apple.quarantine "FaceShip Setup.app"`, then `open "FaceShip Setup.app"`.
-  macOS asks whether it may look in your Downloads folder, then your Desktop, then your
-  Documents: that is where it looks for your copy of the game. Keep the game in one of those
-  three, or choose it with the button in the window: the first time, macOS starts a downloaded
-  app from a place of its own, so a game put beside the app is not seen.
+- **macOS** — Extract the ZIP and open `FaceShip Setup`. The app is ad hoc signed and is
+  not notarized by Apple. If macOS blocks it, check the ZIP against the published checksum
+  before allowing it in System Settings → Privacy & Security. Keep your game in Downloads,
+  Desktop or Documents so setup can find it, or select it with **Choose disc image**.
 
 A small window opens, with everything on one page: your game (found by itself and named, with a
 list to choose from where several versions are found; or chosen with a button or dropped on the
@@ -163,7 +154,7 @@ files, your choices and the HD pack. (Version 1.0.0 was called
 Starship: a copy in a folder named Starship is updated where it is.) To add or leave out an optional part, run it again and
 change them. `SHA256SUMS.txt` on the release lists the programs' checksums. The setup program is
 `sb4` with the release's source in it, so it takes `sb4`'s commands too, from a terminal:
-`FaceShip-Setup-v1.1.4-windows-x64.exe setup <disc image> --out <folder>` asks its questions
+`FaceShip-Setup-v1.1.5-windows-x64.exe setup <disc image> --out <folder>` asks its questions
 there instead (`--common-key <file>`, `--no-shortcuts`, `--no-steam`, `--no-start`, `--yes` to agree to the
 installs beforehand, and `sb4 build`'s options also work). On Windows it is a windowed program,
 so start it with `start /wait` in cmd, or `Start-Process -Wait -NoNewWindow` in PowerShell, for
@@ -176,11 +167,13 @@ new source and build it from your game files (see [Updates](#updates)).
 
 ### With RecompLauncher
 
-FaceShip can also be installed with [RecompLauncher](https://recomplauncher.com). A release has a
-file for it for each system, `FaceShip-<version>-windows-x64.zip`,
-`FaceShip-<version>-linux-x64.tar.gz` and `FaceShip-<version>-macos-arm64.zip`: the setup
-program, as `FaceShip`, with [`recomplauncher.json`](../recomplauncher.json) beside it, the file that
-tells RecompLauncher how to set FaceShip up and start it.
+[RecompLauncher](https://recomplauncher.com) uses the desktop archives below. Each includes
+the setup program and [`recomplauncher.json`](../recomplauncher.json), which tells RecompLauncher
+how to set up and start FaceShip.
+
+- [`FaceShip-v1.1.5-windows-x64.zip`](https://github.com/tangerineturtle1/Faceship/releases/download/v1.1.5/FaceShip-v1.1.5-windows-x64.zip)
+- [`FaceShip-v1.1.5-linux-x64.tar.gz`](https://github.com/tangerineturtle1/Faceship/releases/download/v1.1.5/FaceShip-v1.1.5-linux-x64.tar.gz)
+- [`FaceShip-v1.1.5-macos-arm64.zip`](https://github.com/tangerineturtle1/Faceship/releases/download/v1.1.5/FaceShip-v1.1.5-macos-arm64.zip)
 
 On RecompLauncher's setup screen, pick your copy of the game (and the Wii's common key for an
 ISO, WBFS or CISO image), and tick Rust's licence and, on Windows, Microsoft's for its C++ build
@@ -205,10 +198,10 @@ RecompLauncher itself, nor on Linux or macOS.
 There is an app for handhelds and phones (64-bit ARM, Android 13 or newer), begun by Brian Jr as
 [FaceShip-Android](https://github.com/BrianJr03/FaceShip-Android). It is this launcher, laid out for a
 small screen, with the mods and the settings, and the game can be played on the touch screen or a
-gamepad. **It is new in 1.1.4 and has not been tried on a device yet**: the port was played on its
-author's, before the app's screens and the touch controls were made anew.
+gamepad. The original port ran on the author's devices. The revised launcher and touch controls
+still need testing on a physical Android device.
 
-1. Install `FaceShip-v1.1.4-android-arm64.apk` from the Releases page on the device. It holds nothing
+1. Install [`FaceShip-v1.1.5-android-arm64.apk`](https://github.com/tangerineturtle1/Faceship/releases/download/v1.1.5/FaceShip-v1.1.5-android-arm64.apk) on the device. It holds nothing
    of the game.
 2. On a computer with FaceShip installed, make a zip from your copy of the game: the setup program does
    it in a terminal, given the word `android`. It needs Android's NDK beside what setup installed.

@@ -2,19 +2,23 @@
 
 Back to the [README](../README.md).
 
-**Version 1.1.4.** Windows is the main platform: the whole game has been played on it. The Linux
-and macOS ports are experimental: contributors have played on Linux, on the monitor and in a VR
-headset, and on a Mac the game has been run through most galaxies. The Android version is new in
-1.1.4 and has not been tried on a device yet (see [Android](INSTALLING.md#android)). 1.1
-is the first update with new features since 1.0: all four versions of the game, mods, a real Wii
-Remote, two new ways to play in a VR headset (Immersive, and First person through Mario's eyes),
-path tracing that lights surfaces by what they are made of and runs much faster, AMD FSR on every
-system and Apple's MetalFX on a Mac, and many fixes (see [Status](#status)). From 1.1.2 on, a
-copy the setup program made updates itself from its launcher (see [Updates](INSTALLING.md#updates)). 1.1.4
-brings an app for Android and AMD FSR 4, reads the Steam Controller without Steam, and mends what
-a reading of the whole code turned up.
+**[FaceShip 1.1.5](https://github.com/tangerineturtle1/Faceship/releases/tag/v1.1.5)** is available for Windows, Linux, Apple Silicon and Android.
+Windows is the main platform. Linux and macOS remain experimental. The [Android app](INSTALLING.md#android)
+requires a desktop-prepared bundle and Vulkan 1.3 for gameplay. See [installation and updates](INSTALLING.md)
+or [check the downloads](https://github.com/tangerineturtle1/Faceship/releases/download/v1.1.5/SHA256SUMS.txt).
 
 ## Status
+
+1.1.5 adds mod loadouts, a low-power graphics preset, new pointer controls and additional
+VR settings. It also improves HD pack updates, GPU selection and Android startup.
+The [release notes and contributor credits](https://github.com/tangerineturtle1/Faceship/releases/tag/v1.1.5) cover the changes and known limits.
+
+The [Windows and Linux checks](https://github.com/tangerineturtle1/Faceship/actions/runs/52593776088)
+passed. The [Apple Silicon build](https://github.com/tangerineturtle1/Faceship/actions/runs/52593780763)
+passed 143 setup tests and a graphical launch check. The Android package passed signature and alignment
+checks. The updated app still needs a physical device test. This release did not receive a full
+playthrough. Steam Deck HD build times, GPU resets, AMD suspend and resume, Wii Remote audio and
+the experimental display options still need testing on the affected hardware.
 
 1.0.0 was the first release. 1.0.1 repaired its setup programs on all three systems, worked around
 a crash of one graphics driver on Linux and gave the programs the name FaceShip;
@@ -50,8 +54,8 @@ fades and steadier pictures between Ray Reconstruction's):
   in the sky), and many fixes;
 - Discord status, and Add to Steam on Windows and Linux.
 
-How far it was tried. On Windows the whole game plays: every mission and world map has been
-visited, and each option above was tried in the game ([PLAN.md](../PLAN.md) has the measurements).
+**Earlier gameplay testing.** On Windows every mission and world map has been visited.
+[PLAN.md](../PLAN.md) records those measurements.
 On Linux, contributors have played with a GPU: on an AMD card to the title screen and the intro
 (KDE Plasma 6, and inside gamescope), and on an NVIDIA card in levels, on the monitor and in a
 Meta Quest 3 through WiVRn; several of this release's Linux changes are checked by builds and

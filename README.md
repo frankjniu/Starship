@@ -8,17 +8,21 @@
 </p>
 
 <p align="center">
-<a href="https://github.com/tangerineturtle1/Faceship/releases/download/v1.1.4/FaceShip-Setup-v1.1.4-windows-x64.exe"><img src="art/get-windows.webp" width="400" alt="FaceShip setup for Windows"></a>
-<a href="https://github.com/tangerineturtle1/Faceship/releases/download/v1.1.4/FaceShip-Setup-v1.1.4-linux-x86_64.AppImage"><img src="art/get-linux.webp" width="400" alt="FaceShip setup for Linux"></a>
-<a href="https://github.com/tangerineturtle1/Faceship/releases/download/v1.1.4/FaceShip-Setup-v1.1.4-macos-arm64.zip"><img src="art/get-macos.webp" width="400" alt="FaceShip setup for macOS"></a>
-<a href="https://github.com/tangerineturtle1/Faceship/releases/download/v1.1.4/FaceShip-v1.1.4-android-arm64.apk"><img src="art/get-android.webp" width="400" alt="FaceShip app for Android"></a>
+<a href="https://github.com/tangerineturtle1/Faceship/releases/download/v1.1.5/FaceShip-Setup-v1.1.5-windows-x64.exe"><img src="art/get-windows.webp" width="400" alt="FaceShip setup for Windows"></a>
+<a href="https://github.com/tangerineturtle1/Faceship/releases/download/v1.1.5/FaceShip-Setup-v1.1.5-linux-x86_64.AppImage"><img src="art/get-linux.webp" width="400" alt="FaceShip setup for Linux"></a>
+<a href="https://github.com/tangerineturtle1/Faceship/releases/download/v1.1.5/FaceShip-Setup-v1.1.5-macos-arm64.zip"><img src="art/get-macos.webp" width="400" alt="FaceShip setup for macOS"></a>
+<a href="https://github.com/tangerineturtle1/Faceship/releases/download/v1.1.5/FaceShip-v1.1.5-android-arm64.apk"><img src="art/get-android.webp" width="400" alt="FaceShip app for Android"></a>
 </p>
 
-<p align="center">Version 1.1.4. Steps for <a href="#windows">Windows</a>, <a href="#linux">Linux</a>, <a href="#macos">macOS</a> and <a href="#android">Android</a> are below.</p>
+<p align="center"><b>Version 1.1.5</b> · <a href="https://github.com/tangerineturtle1/Faceship/releases/tag/v1.1.5">Release notes and credits</a> · <a href="https://github.com/tangerineturtle1/Faceship/releases/download/v1.1.5/SHA256SUMS.txt">SHA-256 checksums</a></p>
+
+<p align="center">Steps for <a href="#windows">Windows</a>, <a href="#linux">Linux</a>, <a href="#macos">macOS</a> and <a href="#android">Android</a> are below.</p>
 
 FaceShip is a static recompilation of Super Mario Galaxy 2, written in Rust. The PowerPC code in the game's executable is translated to Rust ahead of time and runs natively, with a Vulkan renderer and a launcher of its own. There is no emulator core, interpreter or JIT in it.
 
 The setup program builds the game on your computer from your copy of the disc. Neither this repository nor the releases hold any game code or data.
+
+**New in 1.1.5** — Save named mod loadouts, choose where to store mods and bind **Center Pointer** to a key or gamepad button. Try the **Low power** graphics preset on slower GPUs. [See the new settings](docs/PLAYING.md#trying-the-115-changes).
 
 <p><img src="art/head-requirements.webp" width="100%" alt="Requirements"></p>
 
@@ -38,7 +42,7 @@ Plan for about 7 GB of disk space, or 12 GB if setup has to install Microsoft's 
 ### Windows
 
 <table>
-<tr><td width="70" align="center"><img src="art/n1.webp" width="44" alt="1"></td><td>Get <a href="https://github.com/tangerineturtle1/Faceship/releases/download/v1.1.4/FaceShip-Setup-v1.1.4-windows-x64.exe">FaceShip-Setup-v1.1.4-windows-x64.exe</a> and run it. It isn&#39;t signed, so SmartScreen may stop it. More info &gt; Run anyway gets past that.</td></tr>
+<tr><td width="70" align="center"><img src="art/n1.webp" width="44" alt="1"></td><td>Get <a href="https://github.com/tangerineturtle1/Faceship/releases/download/v1.1.5/FaceShip-Setup-v1.1.5-windows-x64.exe">FaceShip-Setup-v1.1.5-windows-x64.exe</a> and run it. The program is unsigned. You can compare its SHA-256 hash with the <a href="https://github.com/tangerineturtle1/Faceship/releases/download/v1.1.5/SHA256SUMS.txt">published checksums</a> before opening it.</td></tr>
 <tr><td width="70" align="center"><img src="art/n2.webp" width="44" alt="2"></td><td>Setup searches its own folder, Downloads, Desktop and Documents for your game. You can also pick it with <b>Choose disc image…</b>, or drop it on the window.</td></tr>
 <tr><td width="70" align="center"><img src="art/n3.webp" width="44" alt="3"></td><td>Tick the extras you want: the HD texture pack, DLSS, FSR, XeSS, shortcuts, Steam.</td></tr>
 <tr><td width="70" align="center"><img src="art/n4.webp" width="44" alt="4"></td><td>Hit <b>Install</b>. Rust and Microsoft&#39;s C++ build tools are installed if they&#39;re missing, and the build follows.</td></tr>
@@ -48,29 +52,29 @@ Plan for about 7 GB of disk space, or 12 GB if setup has to install Microsoft's 
 ### Linux
 
 <table>
-<tr><td width="70" align="center"><img src="art/n1.webp" width="44" alt="1"></td><td>Get <a href="https://github.com/tangerineturtle1/Faceship/releases/download/v1.1.4/FaceShip-Setup-v1.1.4-linux-x86_64.AppImage">FaceShip-Setup-v1.1.4-linux-x86_64.AppImage</a>. On a Steam Deck, do all of this in Desktop Mode.</td></tr>
+<tr><td width="70" align="center"><img src="art/n1.webp" width="44" alt="1"></td><td>Get <a href="https://github.com/tangerineturtle1/Faceship/releases/download/v1.1.5/FaceShip-Setup-v1.1.5-linux-x86_64.AppImage">FaceShip-Setup-v1.1.5-linux-x86_64.AppImage</a>. On a Steam Deck, do all of this in Desktop Mode.</td></tr>
 <tr><td width="70" align="center"><img src="art/n2.webp" width="44" alt="2"></td><td>Make it executable in the file manager&#39;s Properties, or with <code>chmod +x</code>, and start it.</td></tr>
 <tr><td width="70" align="center"><img src="art/n3.webp" width="44" alt="3"></td><td>The rest is the same window as on Windows. If there&#39;s no working C compiler or SDL 3, setup fetches its own copy into FaceShip&#39;s folder, which needs no password.</td></tr>
 </table>
 
-Contributors have played it on AMD and NVIDIA cards. Game Mode on the Steam Deck hasn't been tried.
+If you prefer to run without AppImage, get the [standalone Linux setup program](https://github.com/tangerineturtle1/Faceship/releases/download/v1.1.5/FaceShip-Setup-v1.1.5-linux-x86_64) and make it executable. On Steam Deck, use Desktop Mode for setup. The [native Steam shortcut](docs/INSTALLING.md#installing) is available for Game Mode library conflicts.
 
 ### macOS
 
 <table>
-<tr><td width="70" align="center"><img src="art/n1.webp" width="44" alt="1"></td><td>Get <a href="https://github.com/tangerineturtle1/Faceship/releases/download/v1.1.4/FaceShip-Setup-v1.1.4-macos-arm64.zip">FaceShip-Setup-v1.1.4-macos-arm64.zip</a>, unzip it and start FaceShip Setup.</td></tr>
-<tr><td width="70" align="center"><img src="art/n2.webp" width="44" alt="2"></td><td>macOS will refuse the first time, because the app has no Apple developer signature. Go to System Settings &gt; Privacy &amp; Security and press <b>Open Anyway</b>. On macOS 14 and older, right-click the app and choose Open.</td></tr>
+<tr><td width="70" align="center"><img src="art/n1.webp" width="44" alt="1"></td><td>Get <a href="https://github.com/tangerineturtle1/Faceship/releases/download/v1.1.5/FaceShip-Setup-v1.1.5-macos-arm64.zip">FaceShip-Setup-v1.1.5-macos-arm64.zip</a>, unzip it and start FaceShip Setup.</td></tr>
+<tr><td width="70" align="center"><img src="art/n2.webp" width="44" alt="2"></td><td>The app is ad hoc signed and has no Apple notarization. If macOS blocks it, check the ZIP against the <a href="https://github.com/tangerineturtle1/Faceship/releases/download/v1.1.5/SHA256SUMS.txt">published checksums</a> before allowing it in System Settings &gt; Privacy &amp; Security.</td></tr>
 <tr><td width="70" align="center"><img src="art/n3.webp" width="44" alt="3"></td><td>Keep your game in Downloads, Desktop or Documents so setup can see it. If Apple&#39;s command line tools are missing, their installer opens in its own window.</td></tr>
 </table>
 
-The game has been run through most galaxies on an M5 Pro. The setup program itself is built on GitHub and hasn't been run on a Mac yet.
+The game has been run through most galaxies on an M5 Pro. The 1.1.5 setup app passed a [launch check and 143 setup tests on Apple Silicon](https://github.com/tangerineturtle1/Faceship/actions/runs/52593780763).
 
 ### Android
 
-New in 1.1.4, and not yet tried on a device. It's for 64-bit ARM phones and handhelds with Android 13 or newer, and you need a computer with FaceShip on it to make the game file.
+The Android app requires a 64-bit ARM device running Android 13 or newer and Vulkan 1.3 for gameplay. Prepare your game bundle on a computer. The updated app still needs testing on a physical Android device.
 
 <table>
-<tr><td width="70" align="center"><img src="art/n1.webp" width="44" alt="1"></td><td>Install <a href="https://github.com/tangerineturtle1/Faceship/releases/download/v1.1.4/FaceShip-v1.1.4-android-arm64.apk">FaceShip-v1.1.4-android-arm64.apk</a> on the device.</td></tr>
+<tr><td width="70" align="center"><img src="art/n1.webp" width="44" alt="1"></td><td>Install <a href="https://github.com/tangerineturtle1/Faceship/releases/download/v1.1.5/FaceShip-v1.1.5-android-arm64.apk">FaceShip-v1.1.5-android-arm64.apk</a> on the device.</td></tr>
 <tr><td width="70" align="center"><img src="art/n2.webp" width="44" alt="2"></td><td>On the computer, run the setup program from a terminal with the word <code>android</code>. This needs Android&#39;s NDK. The commands are in <a href="android/README.md">android/README.md</a>.</td></tr>
 <tr><td width="70" align="center"><img src="art/n3.webp" width="44" alt="3"></td><td>Move the zip it makes to the device and load it under Game Files &gt; Import Game Bundle.</td></tr>
 </table>
@@ -91,7 +95,7 @@ Path tracing covers the whole game on GPUs with Vulkan ray tracing. It isn't ava
 |---|---|---|---|
 | DLSS, Ray Reconstruction | yes | yes, x86-64 | no |
 | FSR 3.1 | yes | yes | yes |
-| FSR 4 | Radeon RX 6000 or newer | no | no |
+| FSR 4 | Radeon RX 6000 or newer | [Experimental with a compatible SDK 2.x kit](docs/BUILDING.md#linux-fidelityfx-kits) | no |
 | XeSS, frame generation | yes | no | no |
 | MetalFX | no | no | yes |
 | VR (OpenXR) | yes | yes | no |

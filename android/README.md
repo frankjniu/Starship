@@ -9,11 +9,11 @@ is under the same licence as the rest (GPL-3.0).
 The app's screens are the launcher's own, the same program as on Windows, Linux and macOS, laid out
 for a small screen and for fingers: everything on them is drawn from your copy of the game.
 
-**Where it stands.** In the releases from 1.1.4 on. What the app and the game share with the other
-systems is one source, tried and tested there. The port was played on its author's devices as the
-fork had it; **what was changed since, the app's screens and the touch controls among it, has not
-been run on an Android device yet**: please say how it goes in an issue. No path tracing, upscaler
-kits or VR.
+[Download the 1.1.5 Android app](https://github.com/tangerineturtle1/Faceship/releases/download/v1.1.5/FaceShip-v1.1.5-android-arm64.apk) · [Checksums](https://github.com/tangerineturtle1/Faceship/releases/download/v1.1.5/SHA256SUMS.txt) · [Desktop setup downloads](https://github.com/tangerineturtle1/Faceship/releases/tag/v1.1.5)
+
+The Android port was first included in 1.1.4. Version 1.1.5 uses the same release signing certificate.
+The shared APK passed its build, signature and alignment checks. The revised launcher and touch controls
+still need testing on a physical device. Android does not support path tracing, upscaler kits or VR.
 
 ## Playing on the touch screen
 
@@ -32,7 +32,7 @@ touched in a menu; a finger drawn along picks up Star Bits without shooting any.
 **Settings, Controls, Touch screen** changes how large they are and how well they are seen, keeps them
 there, or takes them away.
 
-## Compatibility in the 1.1.5 draft
+## Compatibility in 1.1.5
 
 Gameplay needs Vulkan 1.3. The OpenGL ES requirement in the app manifest does not enable an OpenGL game renderer.
 The single-source blend fallback is intended for devices without dual-source blending,
@@ -43,8 +43,7 @@ The APK cannot compile a disc on the phone. A desktop-built bundle is still requ
 
 Two things go on the device:
 
-- the app, `FaceShip-<version>-android-arm64.apk` from the
-  [Releases page](https://github.com/tangerineturtle1/Faceship/releases), with nothing of the game in it.
+- the app, [`FaceShip-v1.1.5-android-arm64.apk`](https://github.com/tangerineturtle1/Faceship/releases/download/v1.1.5/FaceShip-v1.1.5-android-arm64.apk). It contains no game files.
   Open it on the device; Android asks once whether your browser or file manager may install apps.
 - one zip made from your own copy of the game, on a computer: the game's program, its files and, if
   you like, the HD texture pack.
@@ -65,14 +64,14 @@ Where the setup program made your copy, the same program makes the zip too, in a
 Windows, in PowerShell:
 
 ```powershell
-Start-Process -Wait -NoNewWindow "$HOME\Downloads\FaceShip-Setup-v1.1.4-windows-x64.exe" "android"
+Start-Process -Wait -NoNewWindow "$HOME\Downloads\FaceShip-Setup-v1.1.5-windows-x64.exe" "android"
 ```
 
 What is to follow `android` goes inside its quotes there: `"android --hd"`. If FaceShip was updated
 from its launcher, that program is not in your Downloads: get it from the Releases page first (nothing
 has to be set up again).
 
-On Linux: `~/Downloads/FaceShip-Setup-v1.1.4-linux-x86_64.AppImage android`. On a Mac, with the zip
+On Linux: `~/Downloads/FaceShip-Setup-v1.1.5-linux-x86_64.AppImage android`. On a Mac, with the zip
 unpacked: `"$HOME/Downloads/FaceShip Setup.app/Contents/MacOS/faceship-setup" android`. In a checkout:
 
 ```

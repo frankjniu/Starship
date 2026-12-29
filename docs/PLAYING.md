@@ -103,7 +103,7 @@ has no use for.
 | Setup program | run from a disc's files to a built launcher | run up to the build, under WSL | built on GitHub; not yet run |
 | Path tracing | yes | with the port's own denoiser; not yet seen on a Linux GPU | no (MoltenVK has no ray tracing) |
 | FSR 3.1 upscaler | AMD's program, or the game's own passes | the game's own passes (run in the game on a Radeon 890M, an Xbox Ally X) | the game's own passes |
-| FSR 4 upscaler | AMD's program, on a Radeon RX 6000 or newer | no (FSR 3.1 in its place) | no (FSR 3.1 in its place) |
+| FSR 4 upscaler | AMD's program, on a Radeon RX 6000 or newer | [Experimental SDK 2.x support](BUILDING.md#linux-fidelityfx-kits) | no (FSR 3.1 in its place) |
 | Apple MetalFX upscaler | no | no | yes |
 | DLSS and Ray Reconstruction | yes | through NVIDIA's driver, on x86-64 (run by a contributor on an RTX 4080 SUPER) | no |
 | XeSS, frame generation | yes | no | no |
