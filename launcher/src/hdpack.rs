@@ -182,7 +182,14 @@ pub fn parse_line(line: &str) -> Line {
             && let Some((texels_done, texels_all)) = texels.split_once('/')
             && let (Ok(texels_done), Ok(texels_all)) = (texels_done.trim().parse(), texels_all.trim().parse())
         {
-            let left = rest.split_once("about ").and_then(|(_, left)| parse_time(left.strip_suffix(" left")?));
+            // A few hundred tiny textures can be less than a tenth of one
+            // percent of the texels. Projecting startup overhead across the
+            // whole pack then gives estimates of several days (#84).
+            let left = if texels_all > 0.0 && texels_done >= texels_all * 0.01 {
+                rest.split_once("about ").and_then(|(_, left)| parse_time(left.strip_suffix(" left")?))
+            } else {
+                None
+            };
             return Line::Making(Making { done, of, texels: (texels_done, texels_all), left });
         }
         // `4380 textures to upscale (45.6 M texels), 120 already done`
@@ -1764,6 +1771,14 @@ mod tests {
                 assert_ne!(sb4_look::words::say_in(language, text), text, "{text:?} is English in {language:?}");
             }
         }
+    }
+
+    #[test]
+    fn a_tiny_first_sample_does_not_predict_days_of_work() {
+        let Line::Making(early) = parse_line("[hd-pack] 388/3553 textures, 0.1/200.0 M texels, 6 min so far, about 9935 min left") else { panic!() };
+        assert_eq!((early.done, early.of, early.left), (388, 3553, None));
+        let Line::Making(later) = parse_line("[hd-pack] 450/3553 textures, 2.0/200.0 M texels, 8 min so far, about 230 min left") else { panic!() };
+        assert_eq!(later.left, Some(230 * 60));
     }
 
     #[test]
