@@ -8829,12 +8829,13 @@ impl Renderer {
         self.streamline.is_none() && self.gpu.low_latency.is_none() && (self.gpu.paces_just_in_time() || (self.gpu.anti_lag.is_some() && !self.anti_lag_guard.blocked()))
     }
 
-    /// The settings menu: sharpening (0 to 1), from the next frame.
+    /// Select stereo output and sky keying for subsequent frames.
     pub fn set_output_modes(&mut self, stereo: bool, chroma: bool) {
         self.settings.side_by_side = stereo;
         self.settings.chroma_key = chroma;
     }
 
+    /// The settings menu: sharpening (0 to 1), from the next frame.
     pub fn set_sharpening(&mut self, sharpen: f32) {
         self.settings.sharpen = sharpen;
     }

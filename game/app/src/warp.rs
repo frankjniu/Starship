@@ -62,6 +62,7 @@ struct State {
     places: Vec<(u64, [f32; 3])>,
     /// `--trace-mario`: the shown frames in which Mario's position is printed.
     trace: Option<std::ops::RangeInclusive<u64>>,
+    last_trace: Option<[f32; 3]>,
     /// `--peek`: the frames, when shown, at which the memory the hooks use is printed (each once).
     peeks: Vec<u64>,
     /// The number of the last frame shown, as the frame sink counts it.
@@ -78,7 +79,7 @@ struct State {
 /// Set once any option asks for something, so that without them the hook only runs the game's own frame.
 static ACTIVE: AtomicBool = AtomicBool::new(false);
 
-static STATE: Mutex<State> = Mutex::new(State { request: None, places: Vec::new(), trace: None, peeks: Vec::new(), shown: None, step: Step::WaitForShip, frames: 0, on_ship: 0, since_request: 0 });
+static STATE: Mutex<State> = Mutex::new(State { request: None, places: Vec::new(), trace: None, last_trace: None, peeks: Vec::new(), shown: None, step: Step::WaitForShip, frames: 0, on_ship: 0, since_request: 0 });
 
 /// Where Mario's holder keeps his actor, and the actor the part that moves him.
 const HOLDER_MARIO: u32 = 0x14;
@@ -241,6 +242,7 @@ pub(crate) fn mario_is_there(c: &mut Cpu) -> bool {
 /// `--place` and `--trace-mario`, once Mario exists.
 fn place_and_trace(c: &mut Cpu, state: &mut State, shown: u64) {
     if !mario_is_there(c) {
+        state.last_trace = None;
         return;
     }
     let slot = c.r[1] + 16;
@@ -255,7 +257,19 @@ fn place_and_trace(c: &mut Cpu, state: &mut State, shown: u64) {
     }
     if state.trace.as_ref().is_some_and(|frames| frames.contains(&shown)) {
         let pos = call(c, fn_8004f0f0, 0, 0);
-        eprintln!("[warp] frame {shown}: Mario at {:.1},{:.1},{:.1}", c.mem.rf32(pos), c.mem.rf32(pos + 4), c.mem.rf32(pos + 8));
+        if !points(pos, 12) {
+            state.last_trace = None;
+            eprintln!("[warp] frame {shown}: no position available");
+            return;
+        }
+        let at = [c.mem.rf32(pos), c.mem.rf32(pos + 4), c.mem.rf32(pos + 8)];
+        eprintln!("[warp] frame {shown}: Mario at {:.1},{:.1},{:.1}", at[0], at[1], at[2]);
+        if let Some(last) = state.last_trace.replace(at) {
+            let [dx, dy, dz] = std::array::from_fn(|n| at[n] - last[n]);
+            eprintln!("[warp] tick {} frame {shown}: delta {dx:.3},{dy:.3},{dz:.3}", state.frames);
+        }
+    } else {
+        state.last_trace = None;
     }
 }
 

@@ -1187,8 +1187,7 @@ pub struct RayTracing {
 pub const TRACED_TEXTURES: u32 = 4096;
 pub const TRACED_SAMPLERS: u32 = 512;
 
-/// Give the user the failed step. An adapter can support Vulkan 1.3 and
-/// still have no graphics queue that presents to the current window.
+/// Check only the extensions that are mandatory for presentation and drawing.
 fn missing_display_extension(available: &[vk::ExtensionProperties]) -> Option<&'static CStr> {
     [ash::khr::swapchain::NAME, ash::khr::push_descriptor::NAME].into_iter().find(|name| {
         !available.iter().any(|e| unsafe { CStr::from_ptr(e.extension_name.as_ptr()) } == *name)
