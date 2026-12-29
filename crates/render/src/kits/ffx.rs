@@ -25,11 +25,14 @@ pub(crate) const LOADER: &str = sb4_hd::FSR_LINUX_LIBRARY;
 const RETURN_OK: u32 = 0;
 
 // Descriptor types.
-#[cfg(windows)]
 const CREATE_BACKEND_VK: u64 = 0x0100_0003;
-/// (SDK 1.1.4's number, Linux's library being built from it.)
-#[cfg(not(windows))]
-const CREATE_BACKEND_VK: u64 = 0x0000_0003;
+const LEGACY_BACKEND_VK: u64 = 0x0000_0003;
+
+/// Select the API layout by the loader selected, not by the host OS.
+pub(crate) fn sdk2(path: &std::path::Path) -> bool {
+    path.file_name().is_some_and(|name| name != sb4_hd::FSR_LINUX_LIBRARY)
+}
+
 const CREATE_UPSCALE: u64 = 0x0001_0000;
 const DISPATCH_UPSCALE: u64 = 0x0001_0001;
 const CONFIGURE_UPSCALE: u64 = 0x0001_0007;
@@ -560,6 +563,7 @@ pub(crate) struct Ffx {
     /// What the settings ask for, and what runs (`Generation::code`): known once an upscaler has been
     /// made, 0 until then.
     wants: Generation,
+    sdk2: bool,
     runs: std::sync::atomic::AtomicU8,
     /// The upscalers there are for the device, by id and name, newest first: asked for once
     /// (FidelityFX looks at the card and at what its driver brings for it: a quarter of a second).
@@ -578,6 +582,7 @@ impl Ffx {
         unsafe {
             Ok(Ffx {
                 wants,
+                sdk2: sdk2(path),
                 runs: Default::default(),
                 versions: std::sync::OnceLock::new(),
                 create: library.function(c"ffxCreateContext")?,
@@ -625,7 +630,7 @@ impl Ffx {
         hdr: bool,
     ) -> Result<Context, String> {
         let mut backend = CreateBackendVk {
-            header: Header::of(CREATE_BACKEND_VK),
+            header: Header::of(if self.sdk2 { CREATE_BACKEND_VK } else { LEGACY_BACKEND_VK }),
             device: DeviceContext { device, physical, get_device_proc_addr: instance.fp_v1_0().get_device_proc_addr },
         };
         // By name, where FidelityFX has several: left to itself it takes the newest the card can run,
@@ -715,7 +720,7 @@ impl Ffx {
             message: Some(message),
         };
         // SDK 1.1.4 (Linux's) has no upscaler version to ask for: its FSR 3.1 is the one it has.
-        create.header.next = if cfg!(windows) { &mut asked.header } else { asked.header.next };
+        create.header.next = if self.sdk2 { &mut asked.header } else { asked.header.next };
         let mut context: *mut c_void = std::ptr::null_mut();
         let code = unsafe { (self.create)(&mut context, &mut create.header, std::ptr::null()) };
         if code != RETURN_OK || context.is_null() {
@@ -741,7 +746,7 @@ impl Ffx {
             header: Header::of(QUERY_VERSIONS),
             create_kind: CREATE_UPSCALE,
             // (Linux's library, SDK 1.1.4's, has one version, and takes a device only of Direct3D's.)
-            device: if cfg!(windows) { (&raw mut backend.device).cast() } else { std::ptr::null_mut() },
+            device: if self.sdk2 { (&raw mut backend.device).cast() } else { std::ptr::null_mut() },
             count: &mut count,
             ids: std::ptr::null_mut(),
             names: std::ptr::null_mut(),
@@ -938,7 +943,7 @@ impl Ffx {
     ) -> Result<Context, String> {
         let back_buffer_format = surface_format(format).filter(|_| generates_for(format)).ok_or_else(|| format!("FSR frame generation takes no {format:?} pictures"))?;
         let mut backend = CreateBackendVk {
-            header: Header::of(CREATE_BACKEND_VK),
+            header: Header::of(if self.sdk2 { CREATE_BACKEND_VK } else { LEGACY_BACKEND_VK }),
             device: DeviceContext { device, physical, get_device_proc_addr: instance.fp_v1_0().get_device_proc_addr },
         };
         let mut version = Version { header: Header::of(CREATE_FRAMEGENERATION_VERSION), version: FRAMEGENERATION_VERSION };
@@ -1161,10 +1166,11 @@ mod tests {
         assert_eq!(size_of::<CreateBackendVk>(), 16 + 24);
         // `FFX_API_MAKE_BACKEND_SUB_ID(FFX_API_BACKEND_ID_VK, 0x03)` and the effect's sub-ids
         // (SDK 1.1.4, Linux's, numbers the backend 0x03 alone).
-        #[cfg(windows)]
-        assert_eq!(CREATE_BACKEND_VK, (0x0100_0000 & 0xff00_0000) | (0x03 & !0xff00_0000));
-        #[cfg(not(windows))]
-        assert_eq!(CREATE_BACKEND_VK, 0x03);
+        assert_eq!(CREATE_BACKEND_VK, 0x0100_0003);
+        assert_eq!(LEGACY_BACKEND_VK, 0x03);
+        assert!(!sdk2(std::path::Path::new(sb4_hd::FSR_LINUX_LIBRARY)));
+        assert!(sdk2(std::path::Path::new("libamd_fidelityfx_loader_vk.so")));
+        assert!(sdk2(std::path::Path::new("amd_fidelityfx_loader_vk.dll")));
         assert_eq!(DISPATCH_UPSCALE, (0x0001_0000 & 0x00ff_0000) | (0x01 & !0x00ff_0000));
     }
 

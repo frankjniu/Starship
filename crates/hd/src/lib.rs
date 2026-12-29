@@ -138,6 +138,16 @@ pub fn frame_generation_program(id: &str) -> Option<&'static str> {
 /// open-source SDK (the kits are otherwise Windows programs).
 pub const FSR_LINUX_LIBRARY: &str = "libamd_fidelityfx_vk.so";
 
+/// A locally supplied FidelityFX SDK 2.x Vulkan kit. The loader and its
+/// upscaler must both be present. A bare provider is not a loader. Use a
+/// separate folder so setting up the legacy kit never mixes the two ABIs.
+pub fn modular_fsr(kits: &Path) -> Option<PathBuf> {
+    let dir = kits.join("fsr").join("sdk2");
+    let first = |names: [&str; 2]| names.into_iter().map(|name| dir.join(name)).find(|file| file.is_file());
+    first(["amd_fidelityfx_upscaler_vk.so", "libamd_fidelityfx_upscaler_vk.so"])?;
+    first(["libamd_fidelityfx_loader_vk.so", "amd_fidelityfx_loader_vk.so"])
+}
+
 /// Linux (x86-64): the DLSS kit's program, DLSS super resolution's library from NVIDIA's DLSS
 /// SDK, which the NVIDIA driver's NGX loads (Ray Reconstruction's lies beside it).
 pub const DLSS_LINUX_LIBRARY: &str = "libnvidia-ngx-dlss.so.310.9.16";
@@ -149,6 +159,7 @@ pub fn upscaler_usable(kits: &Path, id: &str) -> bool {
         kit_fetched(kits, id)
     } else if cfg!(target_os = "linux") {
         let library = match id {
+            "fsr" if modular_fsr(kits).is_some() => return true,
             "fsr" => FSR_LINUX_LIBRARY,
             "dlss" if cfg!(target_arch = "x86_64") => DLSS_LINUX_LIBRARY,
             _ => return false,
@@ -296,6 +307,25 @@ mod tests {
         std::fs::write(pack.join(MANIFEST), manifest.to_text()).unwrap();
         assert!(is_wanted(&checkout));
         let _ = std::fs::remove_dir_all(&checkout);
+    }
+
+    #[test]
+    fn a_modular_fsr_kit_needs_both_libraries_in_its_own_folder() {
+        let kits = std::env::temp_dir().join(format!("sb4-fsr2-layout-{}", std::process::id()));
+        let dir = kits.join("fsr/sdk2");
+        std::fs::create_dir_all(&dir).unwrap();
+        for prefix in ["", "lib"] {
+            let loader = dir.join(format!("{prefix}amd_fidelityfx_loader_vk.so"));
+            let provider = dir.join(format!("{prefix}amd_fidelityfx_upscaler_vk.so"));
+            std::fs::write(&loader, b"").unwrap();
+            assert!(modular_fsr(&kits).is_none());
+            std::fs::write(&provider, b"").unwrap();
+            assert_eq!(modular_fsr(&kits), Some(loader.clone()));
+            std::fs::remove_file(loader).unwrap();
+            assert!(modular_fsr(&kits).is_none());
+            std::fs::remove_file(provider).unwrap();
+        }
+        let _ = std::fs::remove_dir_all(kits);
     }
 
     #[test]

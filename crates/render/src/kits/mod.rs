@@ -31,6 +31,10 @@ fn kit_program(kits: &Path, upscaler: Upscaler, program: &str) -> Option<PathBuf
 
 /// The FidelityFX SDK's loader, where it was fetched.
 pub(crate) fn fsr_program(kits: &Path) -> Option<PathBuf> {
+    #[cfg(target_os = "linux")]
+    if let Some(loader) = sb4_hd::modular_fsr(kits) {
+        return Some(loader);
+    }
     kit_program(kits, Upscaler::Fsr, ffx::LOADER)
 }
 
@@ -71,7 +75,7 @@ pub fn frame_generation_offered(kits: Option<&Path>) -> Vec<sb4_settings::FrameG
 pub fn offered(kits: Option<&Path>) -> Vec<Upscaler> {
     let mut offered = vec![Upscaler::Off, Upscaler::Fsr];
     if let Some(kits) = kits {
-        if cfg!(windows) && fsr_program(kits).is_some() {
+        if fsr_program(kits).is_some_and(|loader| ffx::sdk2(&loader)) {
             offered.push(Upscaler::Fsr4);
         }
         if xess_program(kits).is_some() {
@@ -228,6 +232,27 @@ mod tests {
 
     /// Linux: FSR's upscaler with its Linux library, and on x86-64 DLSS's with its, and no other
     /// kit, nor frame generation.
+    #[test]
+    #[cfg(target_os = "linux")]
+    fn modular_fsr_takes_precedence_only_while_complete() {
+        use sb4_settings::Upscaler as U;
+        let kits = std::env::temp_dir().join(format!("sb4-linux-sdk2-{}", std::process::id()));
+        let dir = kits.join("fsr/sdk2");
+        std::fs::create_dir_all(&dir).unwrap();
+        let legacy = kits.join("fsr").join(ffx::LOADER);
+        let loader = dir.join("libamd_fidelityfx_loader_vk.so");
+        std::fs::write(kits.join("fsr").join(sb4_hd::KIT_STAMP), b"").unwrap();
+        std::fs::write(&legacy, b"").unwrap();
+        std::fs::write(&loader, b"").unwrap();
+        assert_eq!(fsr_program(&kits), Some(legacy));
+        assert!(!offered(Some(&kits)).contains(&U::Fsr4));
+        std::fs::write(dir.join("amd_fidelityfx_upscaler_vk.so"), b"").unwrap();
+        assert_eq!(fsr_program(&kits), Some(loader));
+        assert!(offered(Some(&kits)).contains(&U::Fsr4));
+        assert!(fsr_frame_generation(&kits).is_none());
+        let _ = std::fs::remove_dir_all(kits);
+    }
+
     #[test]
     #[cfg(target_os = "linux")]
     fn only_fsrs_upscaler_is_offered_on_linux() {

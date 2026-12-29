@@ -56,6 +56,7 @@ pub fn settings_tabs() -> &'static [Tab] {
 #[derive(Clone, Copy, Default, PartialEq, Eq)]
 pub struct KitFiles {
     pub fsr: bool,
+    pub fsr4: bool,
     pub xess: bool,
     pub dlss: bool,
     pub fsr_frame_generation: bool,
@@ -70,7 +71,9 @@ impl KitFiles {
         let Some(kits) = kits.filter(|_| cfg!(any(windows, target_os = "linux"))) else { return KitFiles::default() };
         let usable = |name| sb4_hd::upscaler_usable(kits, name);
         let generates = |name| cfg!(windows) && sb4_hd::frame_generation_fetched(kits, name);
-        KitFiles { fsr: usable("fsr"), xess: usable("xess"), dlss: usable("dlss"), fsr_frame_generation: generates("fsr"), dlss_frame_generation: generates("dlss") }
+        let fsr = usable("fsr");
+        let fsr4 = fsr && (cfg!(windows) || sb4_hd::modular_fsr(kits).is_some());
+        KitFiles { fsr, fsr4, xess: usable("xess"), dlss: usable("dlss"), fsr_frame_generation: generates("fsr"), dlss_frame_generation: generates("dlss") }
     }
 }
 
