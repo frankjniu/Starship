@@ -110,8 +110,21 @@ impl AntiLag {
 /// fallback local to this device, leaving the player's preference alone.
 #[derive(Default)]
 pub struct PacingGuard {
-    last: Option<(std::time::Instant, std::time::SystemTime)>,
+    #[cfg(any(target_os = "linux", test))]
+    last: Option<(std::time::Instant, std::time::Duration)>,
     blocked: bool,
+}
+
+// BOOTTIME includes suspend and is immune to wall clock changes. Instant on
+// Linux uses CLOCK_MONOTONIC, which only advances while the machine is awake.
+#[cfg(target_os = "linux")]
+fn boot_time() -> Option<std::time::Duration> {
+    let mut stamp = libc::timespec { tv_sec: 0, tv_nsec: 0 };
+    // SAFETY: the kernel writes into a live, correctly aligned timespec.
+    if unsafe { libc::clock_gettime(libc::CLOCK_BOOTTIME, &mut stamp) } != 0 {
+        return None;
+    }
+    Some(std::time::Duration::new(stamp.tv_sec.try_into().ok()?, stamp.tv_nsec.try_into().ok()?))
 }
 
 impl PacingGuard {
@@ -119,16 +132,23 @@ impl PacingGuard {
         self.blocked
     }
 
-    /// On Linux the monotonic clock stops during sleep while wall time advances.
-    /// A large forward clock correction also takes the conservative path.
-    pub fn ready(&mut self, now: std::time::Instant, wall: std::time::SystemTime) -> bool {
+    pub fn ready(&mut self) -> bool {
         if self.blocked {
             return false;
         }
-        if let Some((then, before)) = self.last.replace((now, wall)) {
+        #[cfg(target_os = "linux")]
+        if let Some(boot) = boot_time() {
+            return self.observe(std::time::Instant::now(), boot);
+        }
+        !self.blocked
+    }
+
+    #[cfg(any(target_os = "linux", test))]
+    fn observe(&mut self, now: std::time::Instant, boot: std::time::Duration) -> bool {
+        if let Some((then, before)) = self.last.replace((now, boot)) {
             let awake = now.saturating_duration_since(then);
-            let elapsed = wall.duration_since(before).unwrap_or_default();
-            self.blocked = elapsed.saturating_sub(awake) >= std::time::Duration::from_secs(1);
+            let elapsed = boot.saturating_sub(before);
+            self.blocked |= elapsed.saturating_sub(awake) >= std::time::Duration::from_secs(1);
         }
         !self.blocked
     }
@@ -143,20 +163,20 @@ impl PacingGuard {
 #[cfg(test)]
 mod tests {
     use super::PacingGuard;
-    use std::time::{Duration, Instant, SystemTime};
+    use std::time::{Duration, Instant};
 
     #[test]
     fn anti_lag_survives_a_pause_but_stays_off_after_suspend() {
-        let (now, wall) = (Instant::now(), SystemTime::now());
+        let (now, boot) = (Instant::now(), Duration::from_secs(123));
         let sec = Duration::from_secs(1);
         let mut guard = PacingGuard::default();
-        assert!(guard.ready(now, wall));
-        assert!(guard.ready(now + 20 * sec, wall + 20 * sec));
-        assert!(guard.ready(now + 21 * sec, wall + 19 * sec));
-        assert!(!guard.ready(now + 22 * sec, wall + 30 * sec));
-        assert!(!guard.ready(now + 23 * sec, wall + 31 * sec));
+        assert!(guard.observe(now, boot));
+        assert!(guard.observe(now + 20 * sec, boot + 20 * sec));
+        assert!(guard.observe(now + 21 * sec, boot + 19 * sec));
+        assert!(!guard.observe(now + 22 * sec, boot + 30 * sec));
+        assert!(!guard.observe(now + 23 * sec, boot + 31 * sec));
         assert!(guard.blocked());
-        assert!(PacingGuard::default().ready(now, wall));
+        assert!(PacingGuard::default().observe(now, boot));
     }
 
     #[test]
@@ -164,6 +184,6 @@ mod tests {
         let mut guard = PacingGuard::default();
         assert!(!guard.stalled(Duration::from_millis(33)));
         assert!(guard.stalled(Duration::from_millis(500)));
-        assert!(!guard.ready(Instant::now(), SystemTime::now()));
+        assert!(!guard.ready());
     }
 }

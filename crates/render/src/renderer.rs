@@ -8133,7 +8133,12 @@ impl Renderer {
                 unsafe { low_latency.set_latency_marker(sc.handle, &marker) };
             }
             if let (Some(frame), Some(anti_lag)) = (self.anti_lag_unpresented.take(), &self.gpu.anti_lag) {
-                anti_lag.mark(crate::anti_lag::Stage::Present, frame);
+                // A device can suspend between input and presentation too.
+                if self.anti_lag_guard.ready() {
+                    let start = Instant::now();
+                    anti_lag.mark(crate::anti_lag::Stage::Present, frame);
+                    self.anti_lag_guard.stalled(start.elapsed());
+                }
             }
             let generated = self.framegen.as_mut().is_some_and(|framegen| framegen.presenting(sc));
             let queued = self.gpu.present(sc, index, &info, self.apart);
@@ -8748,7 +8753,7 @@ impl Renderer {
         let wanted = self.settings.reflex != sb4_settings::Reflex::Off
             && self.gpu.low_latency.is_none()
             && self.swapchain.as_ref().is_some_and(|sc| sc.fsr.is_none());
-        if wanted && self.anti_lag_guard.ready(Instant::now(), std::time::SystemTime::now()) {
+        if wanted && self.anti_lag_guard.ready() {
             if !self.anti_lag_now {
                 eprintln!("[render] AMD Anti-Lag on");
             }
