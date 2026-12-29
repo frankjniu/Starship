@@ -605,7 +605,7 @@ fn run(shared: &Mutex<Shared>) {
                 let reports = shared.sessions[remote.slot].as_mut().map_or_else(Vec::new, |session| {
                     session.speaker(speakers && remote.read);
                     let mut reports = session.poll(now, motor);
-                    if let Some(packet) = super::speaker::poll(remote.slot, session.speaker_ready && session.ready(now), motor, now) {
+                    if let Some(packet) = super::speaker::poll(remote.slot, speakers && remote.read && session.speaker_ready && session.ready(now), motor, now) {
                         reports.push(packet);
                     }
                     reports

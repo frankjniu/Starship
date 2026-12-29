@@ -117,10 +117,23 @@ pub struct Switch {
 pub fn switch(loadout: &Loadout, installed: &[String]) -> Switch {
     let mut mods: Vec<String> = Vec::new();
     let mut missing: Vec<String> = Vec::new();
-    for name in &loadout.mods {
-        let list = if installed.contains(name) { &mut mods } else { &mut missing };
-        if !list.contains(name) {
-            list.push(name.clone());
+    // Short lists are cheaper to scan. Index larger collections once, keeping
+    // the output order and cloning only the first occurrence of each name.
+    if loadout.mods.len() <= 16 {
+        for name in &loadout.mods {
+            let list = if installed.contains(name) { &mut mods } else { &mut missing };
+            if !list.contains(name) {
+                list.push(name.clone());
+            }
+        }
+    } else {
+        let installed: HashSet<_> = installed.iter().collect();
+        let mut seen = HashSet::with_capacity(loadout.mods.len());
+        for name in &loadout.mods {
+            if seen.insert(name) {
+                let list = if installed.contains(name) { &mut mods } else { &mut missing };
+                list.push(name.clone());
+            }
         }
     }
     Switch { mods, missing }
@@ -253,6 +266,16 @@ mod tests {
         assert_eq!(all["2"].name, "Été 2026");
         assert_eq!(rename(&mut all, "2", "Été 2026"), Ok(false));
         assert_eq!(rename(&mut all, "7", "Gone"), Err(Refused::Gone));
+    }
+
+    #[test]
+    fn switching_large_loadouts_keeps_first_occurrences_and_both_orders() {
+        let all: Vec<_> = (0..1000).rev().map(|i| format!("mod-{i}")).collect();
+        let installed: Vec<_> = all.iter().step_by(2).cloned().collect();
+        let loadout = Loadout { name: "bulk".into(), mods: all.iter().cycle().take(3000).cloned().collect() };
+        let active = switch(&loadout, &installed);
+        assert_eq!(active.mods, installed);
+        assert_eq!(active.missing, all.into_iter().skip(1).step_by(2).collect::<Vec<_>>());
     }
 
     #[test]

@@ -41,9 +41,10 @@ pub(crate) fn push(slot: u32, samples: &[i16], rate: u32, gain: f32) -> bool {
     }
     let level = crate::pad_speaker::volume();
     if level > 0.0 {
-        ch.samples.extend(samples.iter().map(|&s| (s as f32 * gain) as i16));
-        let excess = ch.samples.len().saturating_sub(LIMIT);
+        let recent = &samples[samples.len().saturating_sub(LIMIT)..];
+        let excess = (ch.samples.len() + recent.len()).saturating_sub(LIMIT);
         ch.samples.drain(..excess);
+        ch.samples.extend(recent.iter().map(|&s| (s as f32 * gain) as i16));
     } else {
         ch.samples.clear();
     }
@@ -69,8 +70,9 @@ impl Channel {
         let mut report = vec![0; 22];
         report[0] = 0x18;
         report[1] = 20 << 3 | u8::from(motor);
+        let mut samples = self.samples.drain(..PACKET.min(self.samples.len())).map(i32::from);
         for b in &mut report[2..] {
-            let sum: i32 = self.samples.drain(..3.min(self.samples.len())).map(i32::from).sum();
+            let sum: i32 = samples.by_ref().take(3).sum();
             *b = ((sum as f32 * volume / 768.0).round() as i8) as u8;
         }
         Some(report)
@@ -103,6 +105,8 @@ mod tests {
         assert!(ch.packet(now + PERIOD / 2, false, 1.0).is_none());
         assert_eq!(ch.packet(now + PERIOD, false, 0.5).unwrap()[2], 192);
         assert!(ch.samples.is_empty());
+        ch.samples.extend([768, -768, 768, 768]);
+        assert_eq!(&ch.packet(now + PERIOD * 2, false, 1.0).unwrap()[2..5], &[1, 1, 0]);
         ch.samples.push_back(7);
         assert!(ch.packet(now + PERIOD * 2, false, 0.0).is_none());
         assert!(ch.samples.is_empty());
