@@ -81,6 +81,8 @@ pub fn example_settings() -> Settings {
         tone: hdr::Tone::default(),
         glow: 1.0,
         sharpen: 0.0,
+        side_by_side: false,
+        chroma_key: false,
         line_blend: false,
         interpolate: true,
         frame_cap: FramerateCap::Uncapped,

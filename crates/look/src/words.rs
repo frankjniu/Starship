@@ -542,6 +542,11 @@ pub const WORDS: &[(&str, &str, &str)] = &[
         "El antialiasing cambia la próxima vez que se inicie el juego.",
     ),
     ("Sharpening", "Netteté", "Nitidez"),
+    ("Side-by-side 3D", "3D côte à côte", "3D en paralelo"),
+    ("Green sky for chroma key", "Ciel vert pour incrustation", "Cielo verde para croma"),
+    ("3D TV needs 8-bit SDR. Turn off upscaling, sharpening, frame generation, VR and path tracing.",
+        "La TV 3D exige le SDR 8 bits. Coupe la mise à l’échelle, la netteté, la génération d’images, la VR et le tracé de chemins.",
+        "La TV 3D requiere SDR de 8 bits. Desactiva el reescalado, la nitidez, la generación de fotogramas, la RV y el trazado de trayectorias."),
     ("Console line blending", "Fusion des lignes de la console", "Fusión de líneas de la consola"),
     (
         "Blends each line with the one above, as the console's own picture is: softer.",

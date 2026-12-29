@@ -917,6 +917,7 @@ impl Menu {
         if (now.upscale_quality, now.upscale_scale) != (was.upscale_quality, was.upscale_scale) {
             renderer.set_upscale_quality(now.upscale_quality, now.upscale_scale);
         }
+        renderer.set_output_modes(now.side_by_side, now.chroma_key);
         if now.sharpening != was.sharpening {
             renderer.set_sharpening(now.sharpening as f32 / 100.0);
         }

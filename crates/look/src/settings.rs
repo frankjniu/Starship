@@ -2016,6 +2016,11 @@ impl Pages<'_> {
         if sharpening != graphics.sharpening as f32 {
             graphics.sharpening = sharpening.round() as u32;
         }
+        page::switch_row(ui, cx, rows, "Side-by-side 3D", "side_by_side", &mut graphics.side_by_side);
+        if graphics.side_by_side {
+            rows.note(ui, cx, "3D TV needs 8-bit SDR. Turn off upscaling, sharpening, frame generation, VR and path tracing.", color::FAINT);
+        }
+        page::switch_row(ui, cx, rows, "Green sky for chroma key", "chroma_key", &mut graphics.chroma_key);
         page::switch_row(ui, cx, rows, "Console line blending", "console_line_blend", &mut graphics.console_line_blend);
         rows.note(ui, cx, "Blends each line with the one above, as the console's own picture is: softer.", color::FAINT);
 

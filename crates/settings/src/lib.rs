@@ -1400,6 +1400,10 @@ pub struct GraphicsSettings {
     pub msaa: u8,
     /// Sharpening of the picture shown, 0 (none) to 100.
     pub sharpening: u32,
+    /// Two off-axis perspective views, horizontally packed for a 3D TV.
+    pub side_by_side: bool,
+    /// Replace camera-centred skies with a solid background for external keying.
+    pub chroma_key: bool,
     /// Mix each line of the picture shown with the line above, as the console's own picture
     /// is (its copy filter): softer, by a console line however fine the picture is drawn.
     pub console_line_blend: bool,
@@ -1463,6 +1467,8 @@ impl Default for GraphicsSettings {
             internal_scale: 1.0,
             msaa: 4,
             sharpening: 0,
+            side_by_side: false,
+            chroma_key: false,
             console_line_blend: false,
             gpu: String::new(),
             reflex: Reflex::Off,

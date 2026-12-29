@@ -876,6 +876,8 @@ pub struct Settings {
     pub glow: f32,
     /// Sharpening of the picture shown, 0 (none) to 1.
     pub sharpen: f32,
+    pub side_by_side: bool,
+    pub chroma_key: bool,
     /// Display copies mix their lines as their copy filter says, as the console does (see
     /// `Renderer::mix_shown_lines`).
     pub line_blend: bool,
@@ -3072,6 +3074,8 @@ pub struct Renderer {
     eye_spared: FastSet<u64>,
     /// VR: the game's pictures shown are copied into `screen` as well…
     vr_screen: bool,
+    /// The first and second projections share the ordinary presentation path.
+    stereo: StereoPass,
     /// …which the eyes' passes copy into the headset's image of the screen.
     screen: Option<Image>,
     /// VR: while the VR options are open, the kept picture with them drawn over it, on its way
@@ -3957,6 +3961,23 @@ fn dump_only(number: u64) -> bool {
     ranges.as_ref().is_none_or(|ranges| ranges.iter().any(|&(from, to)| (from..=to).contains(&number)))
 }
 
+#[derive(Clone, Copy, PartialEq, Eq)]
+enum StereoPass { Mono, Left, Right }
+
+impl StereoPass {
+    fn flags(self) -> u32 {
+        match self {
+            Self::Mono => 0,
+            Self::Left => 1 << 12,
+            Self::Right => 2 << 12,
+        }
+    }
+}
+
+fn stereo_edges(left: i32, right: i32) -> Option<[i32; 3]> {
+    (right - left >= 2).then(|| [left, left + (right - left) / 2, right])
+}
+
 impl Renderer {
     pub fn new(
         window: crate::gpu::NativeWindow,
@@ -4547,6 +4568,7 @@ impl Renderer {
             eye_copied: Default::default(),
             eye_spared: FastSet::default(),
             vr_screen: false,
+            stereo: StereoPass::Mono,
             screen: None,
             menu_screen: None,
             filtered: [None, None],
@@ -6403,6 +6425,23 @@ impl Renderer {
     pub fn render_blended(&mut self, frame: &Frame, blended: Option<&dyn Blend>, show: bool) -> Result<()> {
         self.send_metadata();
         // VR's full dive, the window in third person: the frame seen from the game's own camera.
+        // Keep the left view in a transfer source, then acquire and present
+        // the window once, after the right view. The flat HUD stays at zero
+        // parallax. Temporal upscalers must never share history between eyes.
+        if self.settings.side_by_side && show && !self.unseen && !self.recreate
+            && !self.vr_screen && !self.third_person_window && self.picture_size.is_none()
+            && self.color == Color::Eight && self.upscale.is_none() && !self.settings.path_tracing.on
+            && self.settings.frame_generation == sb4_settings::FrameGeneration::Off
+            && self.swapchain.as_ref().is_some_and(|sc| !self.through_pass(sc.signal, sc.format))
+        {
+            self.stereo = StereoPass::Left;
+            let result = self.render_pass(frame, blended, false, Pass::Game).and_then(|()| {
+                self.stereo = StereoPass::Right;
+                self.render_pass(frame, blended, true, Pass::Game)
+            });
+            self.stereo = StereoPass::Mono;
+            return result;
+        }
         let third = self.third_person_window.then(|| third_person_words(frame)).flatten();
         if third.is_none() {
             return self.render_pass(frame, blended, show, Pass::Game);
@@ -7649,7 +7688,7 @@ impl Renderer {
                     // go to the headset's screen as well as the window.
                     let out = match pass {
                         Pass::Eye { image, .. } => Some((image, src.extent, Self::headset_ready())),
-                        Pass::Game if show && self.vr_screen => self.screen_for(f, src.extent)?.map(|s| (s, src.extent, Self::screen_ready())),
+                        Pass::Game if (show && self.vr_screen) || self.stereo == StereoPass::Left => self.screen_for(f, src.extent)?.map(|s| (s, src.extent, Self::screen_ready())),
                         Pass::Game | Pass::Preview => None,
                     }
                     .filter(|_| !copied_out);
@@ -8791,6 +8830,11 @@ impl Renderer {
     }
 
     /// The settings menu: sharpening (0 to 1), from the next frame.
+    pub fn set_output_modes(&mut self, stereo: bool, chroma: bool) {
+        self.settings.side_by_side = stereo;
+        self.settings.chroma_key = chroma;
+    }
+
     pub fn set_sharpening(&mut self, sharpen: f32) {
         self.settings.sharpen = sharpen;
     }
@@ -9299,6 +9343,17 @@ impl Renderer {
             Self::timestamp(d, cmd, queries, 2);
         }
         let layers = vk::ImageSubresourceLayers::default().aspect_mask(vk::ImageAspectFlags::COLOR).layer_count(1);
+        let mut right = x0;
+        if self.stereo == StereoPass::Right
+            && let Some(left) = self.screen.as_ref().filter(|image| image.extent == src.extent)
+            && let Some([start, middle, _]) = stereo_edges(x0, x1)
+        {
+            right = middle;
+            let blit = vk::ImageBlit::default().src_subresource(layers).dst_subresource(layers)
+                .src_offsets([vk::Offset3D::default(), vk::Offset3D { x: src.extent.width as i32, y: src.extent.height as i32, z: 1 }])
+                .dst_offsets([vk::Offset3D { x: start, y: y0, z: 0 }, vk::Offset3D { x: middle, y: y1, z: 1 }]);
+            unsafe { d.cmd_blit_image(cmd, left.image, vk::ImageLayout::TRANSFER_SRC_OPTIMAL, image, dst.0, &[blit], vk::Filter::LINEAR) };
+        }
         let blit = vk::ImageBlit::default()
             .src_subresource(layers)
             .src_offsets([
@@ -9306,7 +9361,7 @@ impl Renderer {
                 vk::Offset3D { x: src.offset.x + src.extent.width as i32, y: src.offset.y + src.extent.height as i32, z: 1 },
             ])
             .dst_subresource(layers)
-            .dst_offsets([vk::Offset3D { x: x0, y: y0, z: 0 }, vk::Offset3D { x: x1, y: y1, z: 1 }]);
+            .dst_offsets([vk::Offset3D { x: right, y: y0, z: 0 }, vk::Offset3D { x: x1, y: y1, z: 1 }]);
         unsafe {
             d.cmd_blit_image(
                 cmd,
@@ -11040,7 +11095,9 @@ impl Renderer {
             samples: self.samples.as_raw()
                 | u32::from(soft) << 8
                 | u32::from(crate::on_world_map()) << 9
-                | u32::from(matches!(traced, Traced::Relit { flows: true, .. } | Traced::SeeThrough { lit: false, .. })) << 10,
+                | u32::from(matches!(traced, Traced::Relit { flows: true, .. } | Traced::SeeThrough { lit: false, .. })) << 10
+                | u32::from(self.settings.chroma_key && centred_on_eye(&blocks, consts, blended)) << 11
+                | self.stereo.flags(),
             pixel_x: (native_x / across).to_bits(),
             out_scale,
             hdr_units: bound.hdr_units,
@@ -12075,6 +12132,15 @@ mod tests {
         assert_eq!(levels_of_detail(one, false, true, false, HdShown::Plain(16)), (0.0, 2.0, 0.0, true));
         assert_eq!(levels_of_detail(one, false, true, false, HdShown::Plain(8)), (0.0, 1.0, 0.0, true));
         assert_eq!(levels_of_detail(one, false, true, false, HdShown::Plain(-8)), (0.0, 0.0, 0.0, true));
+    }
+
+    #[test]
+    fn stereo_views_cover_even_and_odd_letterboxes_without_overlap() {
+        assert_eq!(stereo_edges(0, 1920), Some([0, 960, 1920]));
+        assert_eq!(stereo_edges(17, 108), Some([17, 62, 108]));
+        assert_eq!(stereo_edges(0, 1), None);
+        assert_eq!(StereoPass::Mono.flags(), 0);
+        assert_eq!(StereoPass::Left.flags() | StereoPass::Right.flags(), 3 << 12);
     }
 
     #[test]

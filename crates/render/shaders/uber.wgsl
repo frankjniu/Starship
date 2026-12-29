@@ -438,8 +438,9 @@ fn rgba(w: u32) -> vec4<f32> {
 }
 
 fn safe_normalize(v: vec3<f32>) -> vec3<f32> {
-    let l = length(v);
-    return select(v, v / l, l > 0.0);
+    // A select evaluates both sides. Never divide by zero on a light
+    // coincident with a vertex, even on drivers that speculate the quotient.
+    return v * inverseSqrt(max(dot(v, v), 1e-20));
 }
 
 // Row r of the matrix starting at row m of position/texture matrix memory.
@@ -520,6 +521,11 @@ struct InsideVaryings {
 // k.x + k.y·c + k.z·c², where a factor of zero leaves its term out whatever c is. The game leaves
 // the direction of lights that shine all round unset, so c can be anything, infinite or not a
 // number included, which must not put the light out.
+fn finite_attenuation(num: f32, den: f32) -> f32 {
+    let defined = abs(den) > 1e-12;
+    return select(0.0, num / select(1.0, den, defined), defined);
+}
+
 fn attenuation(k: vec3<f32>, c: f32) -> f32 {
     var sum = k.x;
     if (k.y != 0.0) {
@@ -572,11 +578,10 @@ fn light_factor(i: u32, diffuse: u32, attn_fn: u32, at: vec3<f32>, facing: vec3<
         // Spotlight with distance attenuation.
         let dist2 = dot(dir, dir);
         let dist = sqrt(dist2);
-        dir = select(dir, dir / dist, dist > 0.0);
+        dir = dir / max(dist, 1e-10);
         let c = max(0.0, dot(dir, ldir));
         let num = max(0.0, attenuation(cosatt, c));
-        let den = attenuation(distatt, dist);
-        attn = select(0.0, num / den, den != 0.0);
+        attn = finite_attenuation(num, attenuation(distatt, dist));
     } else if (attn_fn == 1u) {
         // Specular.
         dir = safe_normalize(dir);
@@ -589,8 +594,7 @@ fn light_factor(i: u32, diffuse: u32, attn_fn: u32, at: vec3<f32>, facing: vec3<
             d = safe_normalize(distatt);
         }
         let num = max(0.0, attenuation(cosatt, c));
-        let den = attenuation(d, c);
-        attn = select(0.0, num / den, den != 0.0);
+        attn = finite_attenuation(num, attenuation(d, c));
     } else {
         dir = safe_normalize(dir);
     }
@@ -792,6 +796,14 @@ fn clip_position(at: vec3<f32>) -> vec4<f32> {
     var clip: vec4<f32>;
     if (perspective) {
         clip = vec4<f32>(p0 * pos.x + p1 * pos.z, p2 * pos.y + p3 * pos.z, p4p * pos.z + p5, -pos.z);
+        // Parallel off-axis projections for a half-SBS television. Geometry
+        // converges at 1200 world units. Orthographic UI remains on the panel.
+        let side = (pc.samples >> 12u) & 3u;
+        if (side != 0u && whole && clip.w > 0.0) {
+            let shift = 3.2 * p0 * (1.0 - clip.w / 1200.0);
+            let limit = 0.02 * clip.w;
+            clip.x += select(-1.0, 1.0, side == 1u) * clamp(shift, -limit, limit);
+        }
     } else {
         clip = vec4<f32>(p0 * pos.x + p1, p2 * pos.y + p3, p4p * pos.z + p5, 1.0);
     }
@@ -2021,6 +2033,10 @@ fn written(color: vec4<f32>) -> vec4<f32> {
 // Colour and depth after the alpha test.
 fn shade(in: Varyings) -> Shaded {
     var s = shade_untested(in);
+    // Only camera-centred world geometry, never flat UI or offscreen copies.
+    if ((pc.samples & 0x800u) != 0u && (sp_xmisc() & 2u) == 0u && whole_viewport()) {
+        s.color = vec4<f32>(0.0, 1.0, 0.0, s.color.a);
+    }
     if ((pc.samples & 256u) != 0u) {
         let covered = soft_cut(s.color.a * 255.0);
         if (covered <= 0.0) {
@@ -2346,7 +2362,12 @@ fn glows_by_color(c: vec3<f32>) -> f32 {
     let blue = c.b / max(c.r, 1e-3);
     let bright = smoothstep(0.7, 0.92, c.r);
     let crust = 0.85 * smoothstep(0.15, 0.4, c.r) * (1.0 - smoothstep(0.35, 0.5, green));
-    return max(bright, crust) * (1.0 - smoothstep(0.1, 0.22, blue)) * (1.0 - smoothstep(0.88, 0.98, green));
+    // Saturated yellow centres on a moving incandescent surface must
+    // retain their emission as the cooler, orange edges do. Keep the
+    // restriction to flowing unlit materials in traced_light.
+    let hot = bright * smoothstep(0.85, 0.98, c.g) * (1.0 - smoothstep(0.04, 0.12, blue));
+    let ember = max(bright, crust) * (1.0 - smoothstep(0.1, 0.22, blue)) * (1.0 - smoothstep(0.88, 0.98, green));
+    return max(ember, hot);
 }
 
 // How near (in the game's units: Mario is some 150 tall) a surface seen through must be to the
