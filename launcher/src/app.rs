@@ -2483,6 +2483,9 @@ fn failure_lines(log: &Path, ending: &str, report: Option<&Path>) -> Vec<String>
         };
     }
     shown.truncate(4);
+    if shown.iter().any(|line| sb4_hd::device_lost(line)) {
+        shown.push("Try the Low power preset in Graphics before launching again.".to_string());
+    }
     shown.push(ending.to_string());
     if let Some(report) = report {
         shown.push(format!("{REPORT_AT}{}", report.display()));
@@ -3494,6 +3497,7 @@ mod tests {
             let lines = game_failure_lines(&log, status, Some(&new));
             assert_eq!(lines, [
                 "error: rendering: device lost".to_string(),
+                "Try the Low power preset in Graphics before launching again.".to_string(),
                 "Exit code 101".to_string(),
                 format!("Crash report: {}", new.display()),
                 format!("Full log: {}", log.display()),

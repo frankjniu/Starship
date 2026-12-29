@@ -562,6 +562,7 @@ pub const WORDS: &[(&str, &str, &str)] = &[
     ("Performance", "Performance", "Fluido"),
     ("Balanced", "Équilibré", "Mixto"),
     ("Ultra", "Ultra", "Ultra"),
+    ("Low power", "Économie d’énergie", "Bajo consumo"),
     // HD textures and texture packs.
     ("HD textures", "Textures HD", "Texturas HD"),
     (

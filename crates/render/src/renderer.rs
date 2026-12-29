@@ -8820,13 +8820,13 @@ impl Renderer {
     /// Whether the graphics card has Reflex Low Latency (its own, or Streamline's), or the game
     /// does it itself ([`Renderer::has_own_low_latency`]).
     pub fn has_reflex(&self) -> bool {
-        self.gpu.low_latency.is_some() || self.streamline.is_some() || self.gpu.anti_lag.is_some() || self.gpu.paces_just_in_time()
+        self.gpu.low_latency.is_some() || self.streamline.is_some() || (self.gpu.anti_lag.is_some() && !self.anti_lag_guard.blocked()) || self.gpu.paces_just_in_time()
     }
 
     /// Whether low latency is not NVIDIA's Reflex (so it has no boost): the game's own pacing on a
     /// Mac, AMD's Anti-Lag on Linux.
     pub fn has_own_low_latency(&self) -> bool {
-        self.streamline.is_none() && self.gpu.low_latency.is_none() && (self.gpu.paces_just_in_time() || self.gpu.anti_lag.is_some())
+        self.streamline.is_none() && self.gpu.low_latency.is_none() && (self.gpu.paces_just_in_time() || (self.gpu.anti_lag.is_some() && !self.anti_lag_guard.blocked()))
     }
 
     /// The settings menu: sharpening (0 to 1), from the next frame.

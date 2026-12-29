@@ -115,6 +115,10 @@ pub struct PacingGuard {
 }
 
 impl PacingGuard {
+    pub fn blocked(&self) -> bool {
+        self.blocked
+    }
+
     /// On Linux the monotonic clock stops during sleep while wall time advances.
     /// A large forward clock correction also takes the conservative path.
     pub fn ready(&mut self, now: std::time::Instant, wall: std::time::SystemTime) -> bool {
@@ -151,6 +155,7 @@ mod tests {
         assert!(guard.ready(now + 21 * sec, wall + 19 * sec));
         assert!(!guard.ready(now + 22 * sec, wall + 30 * sec));
         assert!(!guard.ready(now + 23 * sec, wall + 31 * sec));
+        assert!(guard.blocked());
         assert!(PacingGuard::default().ready(now, wall));
     }
 

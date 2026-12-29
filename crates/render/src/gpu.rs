@@ -1189,6 +1189,21 @@ pub const TRACED_SAMPLERS: u32 = 512;
 
 /// Give the user the failed step. An adapter can support Vulkan 1.3 and
 /// still have no graphics queue that presents to the current window.
+fn missing_display_extension(available: &[vk::ExtensionProperties]) -> Option<&'static CStr> {
+    [ash::khr::swapchain::NAME, ash::khr::push_descriptor::NAME].into_iter().find(|name| {
+        !available.iter().any(|e| unsafe { CStr::from_ptr(e.extension_name.as_ptr()) } == *name)
+    })
+}
+
+#[test]
+fn only_adapters_with_both_display_extensions_are_eligible() {
+    let swap = vk::ExtensionProperties::default().extension_name(ash::khr::swapchain::NAME).unwrap();
+    let push = vk::ExtensionProperties::default().extension_name(ash::khr::push_descriptor::NAME).unwrap();
+    assert_eq!(missing_display_extension(&[swap]), Some(ash::khr::push_descriptor::NAME));
+    assert_eq!(missing_display_extension(&[push]), Some(ash::khr::swapchain::NAME));
+    assert_eq!(missing_display_extension(&[swap, push]), None);
+}
+
 fn no_present_device(vr: bool, listed: usize, compatible: bool) -> &'static str {
     if vr {
         "the GPU the headset is on has no Vulkan 1.3 or cannot draw to this window"
@@ -1608,9 +1623,11 @@ impl Gpu {
         };
         sb4_perf::milestone("window surface made, graphics cards listed");
         let mut best: Option<(vk::PhysicalDevice, u32, i32)> = None;
+        let mut exts = Vec::new();
+        let mut unavailable = None;
         let mut device_names = Vec::new();
         let mut compatible = false;
-        for &pd in &devices {
+        'adapters: for &pd in &devices {
             let props = unsafe { instance.get_physical_device_properties(pd) };
             let name = unsafe { CStr::from_ptr(props.device_name.as_ptr()) }.to_string_lossy();
             if props.api_version < vk::API_VERSION_1_3 {
@@ -1629,10 +1646,28 @@ impl Gpu {
                     false
                 });
                 if present {
+                    // Check before scoring. A preferred but unusable adapter
+                    // must not hide a second adapter that can draw this window.
+                    let available = match unsafe { instance.enumerate_device_extension_properties(pd) } {
+                        Ok(list) => list,
+                        Err(err) => {
+                            let message = format!("{name}: cannot list Vulkan device extensions ({err:?})");
+                            eprintln!("[render] {message}");
+                            unavailable = Some(message);
+                            continue 'adapters;
+                        }
+                    };
+                    if let Some(missing) = missing_display_extension(&available) {
+                        let message = format!("{name} lacks the Vulkan extension {}", missing.to_string_lossy());
+                        eprintln!("[render] {message}");
+                        unavailable = Some(message);
+                        continue 'adapters;
+                    }
                     can_present = true;
                     let score = pick_score(props.device_type, &name, wanted);
                     if best.is_none_or(|b| score > b.2) {
                         best = Some((pd, i as u32, score));
+                        exts = available;
                     }
                     break;
                 }
@@ -1643,7 +1678,9 @@ impl Gpu {
                 device_names.push(name.into_owned());
             }
         }
-        let (physical, queue_family, _) = best.ok_or_else(|| no_present_device(host.is_some(), devices.len(), compatible))?;
+        let (physical, queue_family, _) = best.ok_or_else(|| {
+            unavailable.unwrap_or_else(|| no_present_device(host.is_some(), devices.len(), compatible).to_owned())
+        })?;
         let timestamp_bits = unsafe { instance.get_physical_device_queue_family_properties(physical) }
             .get(queue_family as usize)
             .map_or(0, |f| f.timestamp_valid_bits);
@@ -1656,20 +1693,18 @@ impl Gpu {
         cache_id[8..].copy_from_slice(&props.pipeline_cache_uuid);
 
         let supported = unsafe { instance.get_physical_device_features(physical) };
-        if supported.sampler_anisotropy == vk::FALSE {
-            return Err(format!("{device_name} lacks required Vulkan features: anisotropic filtering"));
+        let anisotropic = supported.sampler_anisotropy == vk::TRUE;
+        let mut limits = props.limits;
+        if !anisotropic {
+            // Both material and texture-pack samplers clamp to this limit.
+            limits.max_sampler_anisotropy = 1.0;
+            eprintln!("[render] {device_name}: anisotropic filtering unavailable, using ordinary filtering");
         }
         let dual_source = supported.dual_src_blend == vk::TRUE;
         if !dual_source {
             eprintln!("[render] {device_name}: single-source blending (some alpha effects may differ)");
         }
-        let exts = unsafe { instance.enumerate_device_extension_properties(physical) }.map_err(vk_err("list device extensions"))?;
         let has = |name: &CStr| exts.iter().any(|e| unsafe { CStr::from_ptr(e.extension_name.as_ptr()) } == name);
-        for name in [ash::khr::swapchain::NAME, ash::khr::push_descriptor::NAME] {
-            if !has(name) {
-                return Err(format!("{device_name} lacks the Vulkan extension {}", name.to_string_lossy()));
-            }
-        }
 
         // Present ids and waiting for them, to tie the frame rate to the screen with vsync on
         // where FIFO presentation alone does not (some drivers' windowed presentation).
@@ -1778,7 +1813,7 @@ impl Gpu {
             .logic_op(logic_op)
             .shader_storage_image_extended_formats(storage_extended_formats)
             .dual_src_blend(dual_source)
-            .sampler_anisotropy(true)
+            .sampler_anisotropy(anisotropic)
             .fragment_stores_and_atomics(fragment_atomics)
             .shader_sampled_image_array_dynamic_indexing(ray_tracing)
             .shader_storage_buffer_array_dynamic_indexing(ray_tracing);
@@ -2113,7 +2148,7 @@ impl Gpu {
             metal_objects,
             window_cache: std::sync::atomic::AtomicU64::new(0),
             memory,
-            limits: props.limits,
+            limits,
             timestamp_bits,
             memory_budget,
             bc7,

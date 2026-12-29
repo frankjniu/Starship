@@ -1324,10 +1324,11 @@ pub enum Preset {
     Balanced,
     Quality,
     Ultra,
+    LowPower,
 }
 
 impl Preset {
-    pub const ALL: [Self; 4] = [Self::Performance, Self::Balanced, Self::Quality, Self::Ultra];
+    pub const ALL: [Self; 5] = [Self::Performance, Self::Balanced, Self::Quality, Self::Ultra, Self::LowPower];
 
     pub fn label(self) -> &'static str {
         match self {
@@ -1335,6 +1336,7 @@ impl Preset {
             Self::Balanced => "Balanced",
             Self::Quality => "Quality",
             Self::Ultra => "Ultra",
+            Self::LowPower => "Low power",
         }
     }
 
@@ -1346,6 +1348,7 @@ impl Preset {
             Self::Balanced => (InternalResolution::Auto, 1.0, 2, 8, true),
             Self::Quality => (InternalResolution::Auto, 1.0, 4, 16, true),
             Self::Ultra => (InternalResolution::Scale, 2.0, 8, 16, true),
+            Self::LowPower => (InternalResolution::P720, 1.0, 1, 1, false),
         }
     }
 
@@ -1357,6 +1360,17 @@ impl Preset {
         graphics.msaa = msaa;
         graphics.anisotropy = anisotropy;
         graphics.hd_textures = hd;
+        if self == Self::LowPower {
+            graphics.framerate_cap = FramerateCap::Custom;
+            graphics.framerate_custom = 60;
+            graphics.upscaler = Upscaler::Off;
+            graphics.frame_generation = FrameGeneration::Off;
+            graphics.reflex = Reflex::Off;
+            graphics.frame_interpolation = false;
+            graphics.path_tracing = false;
+            graphics.side_by_side = false;
+            graphics.sharpening = 0;
+        }
     }
 
     /// The preset `graphics` is, if it is one. (The window's size once over is the window's size.)
@@ -1368,6 +1382,12 @@ impl Preset {
         };
         let now = (size(graphics.internal_resolution, graphics.internal_scale), graphics.msaa, graphics.anisotropy, graphics.hd_textures);
         Self::ALL.into_iter().find(|preset| {
+            if *preset == Self::LowPower && (graphics.framerate_cap != FramerateCap::Custom || graphics.framerate_custom != 60
+                || graphics.upscaler != Upscaler::Off || graphics.frame_generation != FrameGeneration::Off
+                || graphics.reflex != Reflex::Off || graphics.frame_interpolation || graphics.path_tracing || graphics.side_by_side
+                || graphics.sharpening != 0) {
+                return false;
+            }
             let (resolution, scale, msaa, anisotropy, hd) = preset.values();
             (size(resolution, scale), msaa, anisotropy, hd) == now
         })
@@ -2811,6 +2831,15 @@ mod tests {
         // A new settings file is the Quality preset.
         let mut g = GraphicsSettings::default();
         assert_eq!(Preset::of(&g), Some(Preset::Quality));
+        g.path_tracing = true;
+        g.side_by_side = true;
+        g.sharpening = 55;
+        Preset::LowPower.apply(&mut g);
+        assert_eq!(g.internal_resolution, InternalResolution::P720);
+        assert_eq!((g.msaa, g.anisotropy, g.framerate_custom), (1, 1, 60));
+        assert!(!g.path_tracing && !g.frame_interpolation && !g.side_by_side && !g.hd_textures);
+        g.path_tracing = true;
+        assert_eq!(Preset::of(&g), None);
         for preset in Preset::ALL {
             preset.apply(&mut g);
             assert_eq!(Preset::of(&g), Some(preset));
