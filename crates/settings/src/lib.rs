@@ -1354,6 +1354,13 @@ impl Preset {
 
     /// Puts this preset's values into `graphics`; everything else in it stays.
     pub fn apply(self, graphics: &mut GraphicsSettings) {
+        if self != Self::LowPower && Self::of(graphics) == Some(Self::LowPower) {
+            // Leaving recovery mode must not pin an otherwise faster preset
+            // to the simulation rate. Independent custom limits stay intact.
+            graphics.framerate_cap = FramerateCap::default();
+            graphics.framerate_custom = 144;
+            graphics.frame_interpolation = true;
+        }
         let (resolution, scale, msaa, anisotropy, hd) = self.values();
         graphics.internal_resolution = resolution;
         graphics.internal_scale = scale;
@@ -2838,6 +2845,10 @@ mod tests {
         assert_eq!(g.internal_resolution, InternalResolution::P720);
         assert_eq!((g.msaa, g.anisotropy, g.framerate_custom), (1, 1, 60));
         assert!(!g.path_tracing && !g.frame_interpolation && !g.side_by_side && !g.hd_textures);
+        Preset::Performance.apply(&mut g);
+        assert_eq!(g.framerate_cap, FramerateCap::default());
+        assert!(g.frame_interpolation);
+        Preset::LowPower.apply(&mut g);
         g.path_tracing = true;
         assert_eq!(Preset::of(&g), None);
         for preset in Preset::ALL {

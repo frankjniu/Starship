@@ -1609,6 +1609,29 @@ fn took_one() {
     }
 }
 
+// VSync-off custom and uncapped rendering can exceed the monitor refresh.
+// Keep simulation fixed at 60 Hz. The cost model still decides how many
+// intermediate pictures the GPU can actually render.
+fn traced_refresh(hz: Option<u32>, paced: (sb4_settings::FramerateCap, u32, sb4_settings::Vsync)) -> f64 {
+    use sb4_settings::{FramerateCap, Vsync};
+    let rate = match paced {
+        (FramerateCap::Custom, requested, Vsync::Off) => requested,
+        (FramerateCap::Uncapped, _, Vsync::Off) => 1000,
+        _ => hz.unwrap_or(60),
+    };
+    f64::from(rate.clamp(60, 1000))
+}
+
+#[test]
+fn traced_pacing_respects_the_cap_when_vsync_is_off() {
+    use sb4_settings::{FramerateCap as Cap, Vsync};
+    assert_eq!(traced_refresh(None, (Cap::Custom, 144, Vsync::Off)), 144.0);
+    assert_eq!(traced_refresh(Some(60), (Cap::Uncapped, 60, Vsync::Off)), 1000.0);
+    assert_eq!(traced_refresh(Some(120), (Cap::Monitor, 60, Vsync::Off)), 120.0);
+    assert_eq!(traced_refresh(Some(60), (Cap::Custom, 144, Vsync::Half)), 60.0);
+    assert_eq!(traced_refresh(None, (Cap::Monitor, 144, Vsync::Off)), 60.0);
+}
+
 fn shows(frame: &Frame) -> bool {
     frame.commands.iter().any(|c| matches!(c, Command::Present { .. }))
 }
@@ -1628,7 +1651,7 @@ impl App {
     /// the frame-rate cap lets it be shown now (or, between game frames, at the next tick).
     fn draw_pending(&mut self) {
         let began = Instant::now();
-        let refresh = f64::from(self.menu.refresh_rate.unwrap_or(60).clamp(60, 1000));
+        let refresh = traced_refresh(self.menu.refresh_rate, self.menu.paced);
         let every = self.renderer.traces_every();
         // (With no upscaler while the scene is path traced: as many of a game frame's pictures as
         // the card has time for, no more often than the screen shows them.)

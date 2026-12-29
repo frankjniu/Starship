@@ -1524,7 +1524,11 @@ impl Pages<'_> {
         rows.note(
             ui,
             cx,
-            "The game ticks 60 times a second; interpolation draws the frames in between.",
+            if !graphics.frame_interpolation && graphics.frame_generation == sb4_settings::FrameGeneration::Off {
+                "For more than 60 FPS, turn on frame interpolation or frame generation."
+            } else {
+                "The game ticks 60 times a second; interpolation draws the frames in between."
+            },
             color::FAINT,
         );
 

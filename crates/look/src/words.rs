@@ -447,6 +447,11 @@ pub const WORDS: &[(&str, &str, &str)] = &[
     ),
     ("Frame interpolation", "Interpolation d'images", "Interpolación de fotogramas"),
     (
+        "For more than 60 FPS, turn on frame interpolation or frame generation.",
+        "Pour dépasser 60 IPS, activez l’interpolation ou la génération d’images.",
+        "Para superar los 60 FPS, activa la interpolación o la generación de fotogramas.",
+    ),
+    (
         "The game ticks 60 times a second; interpolation draws the frames in between.",
         "Le jeu avance 60 fois par seconde ; l'interpolation dessine les images intermédiaires.",
         "El juego avanza 60 veces por segundo; la interpolación dibuja los fotogramas intermedios.",
