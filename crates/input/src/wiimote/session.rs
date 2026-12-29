@@ -76,6 +76,7 @@ enum Step {
     Sensitivity(u8),
     Format,
     Mode,
+    Speaker(u8),
 }
 
 /// What ends the wait after a step.
@@ -118,6 +119,8 @@ pub struct Session {
     todo: VecDeque<Step>,
     waiting: Option<Waiting>,
     motor: bool,
+    speaker_wanted: bool,
+    pub(super) speaker_ready: bool,
     dead: bool,
     scale: Scale,
     nunchuk_scale: Scale,
@@ -170,6 +173,8 @@ impl Session {
             todo: todo.into(),
             waiting: None,
             motor: false,
+            speaker_wanted: false,
+            speaker_ready: false,
             dead: false,
             scale: Scale::REMOTE,
             nunchuk_scale: Scale::NUNCHUK,
@@ -217,8 +222,37 @@ impl Session {
             Step::Sensitivity(0) => write(p::CAMERA_SENSITIVITY, &p::SENSITIVITY),
             Step::Sensitivity(_) => write(p::CAMERA_SENSITIVITY_2, &p::SENSITIVITY_2),
             Step::Format => write(p::CAMERA_FORMAT, &[p::FORMAT_BASIC]),
+            // These writes share the ordinary register acknowledgement queue.
+            Step::Speaker(n) => match n {
+                0 => (vec![0x14, 4 | u8::from(motor)], Answer::None),
+                1 => (vec![0x19, 4 | u8::from(motor)], Answer::None),
+                2 => write(0xa20009, &[1]),
+                3 => write(0xa20001, &[8]),
+                // 12 MHz / 6000, signed PCM, conservative hardware volume.
+                4 => write(0xa20001, &[0, 0x40, 0x70, 0x17, 0x40, 0, 0]),
+                5 => write(0xa20008, &[1]),
+                6 => (vec![0x19, u8::from(motor)], Answer::None),
+                _ => (vec![0x14, u8::from(motor)], Answer::None),
+            },
             Step::Mode => (p::mode(p::input::ALL, motor).to_vec(), Answer::None),
         }
+    }
+
+    pub(super) fn speaker(&mut self, enabled: bool) {
+        if enabled != self.speaker_wanted {
+            self.speaker_wanted = enabled;
+            self.stop_speaker();
+            if enabled {
+                self.todo.retain(|step| !matches!(step, Step::Speaker(_)));
+                self.todo.extend((0..=6).map(Step::Speaker));
+            }
+        }
+    }
+
+    fn stop_speaker(&mut self) {
+        self.speaker_ready = false;
+        self.todo.retain(|step| !matches!(step, Step::Speaker(_)));
+        self.todo.push_front(Step::Speaker(7));
     }
 
     /// What is to be sent to the remote now, in order. `motor` is whether its motor is to run.
@@ -266,6 +300,7 @@ impl Session {
                 let (report, answer) = self.request(step);
                 match step {
                     Step::Mode => self.mode_at = Some(now),
+                    Step::Speaker(6) => self.speaker_ready = true,
                     Step::Status => self.battery_at = now,
                     _ => {}
                 }
@@ -282,6 +317,7 @@ impl Session {
             // It never said what it is: not a remote that is there.
             Step::Status if self.plugged.is_none() => self.dead = true,
             Step::Extension(_) | Step::ExtensionKind => self.extension_failed(now),
+            Step::Speaker(_) => self.stop_speaker(),
             // (Its own numbers, the Nunchuk's, the camera's set-up: the usual numbers serve, and
             // a camera that was not set up sees nothing.)
             _ => {}
@@ -357,8 +393,10 @@ impl Session {
                 _ => {}
             },
             Report::Ack { report, error } => {
-                if let Some(Step::Extension(_)) = self.answered(Answer::Ack(report)).filter(|_| error != 0) {
-                    self.extension_failed(now);
+                match self.answered(Answer::Ack(report)).filter(|_| error != 0) {
+                    Some(Step::Extension(_)) => self.extension_failed(now),
+                    Some(Step::Speaker(_)) => self.stop_speaker(),
+                    _ => {}
                 }
             }
             Report::Data(data) => self.data(&data, now, config),
@@ -614,6 +652,22 @@ mod tests {
     }
 
     const SECOND: Duration = Duration::from_secs(1);
+
+    #[test]
+    fn remote_speaker_setup_uses_acknowledgements_and_can_be_switched_off() {
+        let start = Instant::now();
+        let (mut session, mut fake) = (Session::new(0, start), Fake::new());
+        let now = run(&mut session, &mut fake, start, SECOND, false);
+        fake.sent.clear();
+        session.speaker(true);
+        let now = run(&mut session, &mut fake, now, SECOND, false);
+        assert!(numbers(&fake.sent).windows(7).any(|r| r == [0x14, 0x19, 0x16, 0x16, 0x16, 0x16, 0x19]));
+        assert!(session.speaker_ready);
+        session.speaker(false);
+        run(&mut session, &mut fake, now, SECOND, false);
+        assert!(!session.speaker_ready);
+        assert!(fake.sent.iter().any(|r| r == &[0x14, 0]));
+    }
 
     #[test]
     fn a_remote_alone_is_set_up_and_then_read() {

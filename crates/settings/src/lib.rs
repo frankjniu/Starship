@@ -1894,6 +1894,8 @@ pub struct InputSettings {
     /// buttons, its pointer by a sensor bar's lights, its own shakes and tilts, its Nunchuk and
     /// its motor. Off until the player switches it on: looking for remotes is not for everyone.
     pub wii_remote: bool,
+    /// Send the existing remote audio stream through a paired physical remote.
+    pub wii_remote_speaker: bool,
     /// How far a turn of the real remote moves the pointer, as a multiplier (0.5 to 2.0); at 1
     /// a turn of about 13 degrees crosses the picture from top to bottom.
     pub wii_remote_sensitivity: f32,
@@ -1946,6 +1948,7 @@ impl Default for InputSettings {
             pad_speaker: true,
             co_star: CoStar::Off,
             wii_remote: false,
+            wii_remote_speaker: false,
             wii_remote_sensitivity: 1.0,
             sensor_bar: SensorBar::Below,
             touch_controls: TouchControls::Auto,

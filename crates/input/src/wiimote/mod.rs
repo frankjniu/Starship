@@ -23,6 +23,7 @@ mod link;
 mod own;
 pub mod protocol;
 pub mod session;
+pub(crate) mod speaker;
 
 #[cfg(not(test))]
 pub use link::Remotes;

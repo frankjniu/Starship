@@ -75,6 +75,7 @@ struct Shared {
     config: Config,
     /// The second player has a remote too.
     second: bool,
+    speakers: bool,
     sessions: [Option<Session>; REMOTES],
     motors: [bool; REMOTES],
     /// When the input host last read a remote.
@@ -105,6 +106,7 @@ impl Remotes {
         let shared = Arc::new(Mutex::new(Shared {
             config: Config::default(),
             second: false,
+            speakers: false,
             sessions: [const { None }; REMOTES],
             motors: [false; REMOTES],
             taken: Instant::now(),
@@ -121,9 +123,9 @@ impl Remotes {
     }
 
     /// What the player has chosen for the pointer, and whether the second player has a remote.
-    pub fn configure(&self, config: Config, second: bool) {
+    pub fn configure(&self, config: Config, second: bool, speakers: bool) {
         let mut shared = lock(&self.shared);
-        (shared.config, shared.second) = (config, second);
+        (shared.config, shared.second, shared.speakers) = (config, second, speakers);
     }
 
     /// What remote `slot` (0 the first player's) holds and has done since it was last read;
@@ -312,6 +314,7 @@ impl Open {
     /// device is dropped, which closes the connection, and the remote switches itself off. One
     /// that could not be sent to is sent nothing more, which could only be waited for.)
     fn close(mut self, hid: Option<&Hid>) {
+        super::speaker::off(self.slot);
         if !self.unsent {
             let _ = self.send(hid, &[p::rumble(false)]);
             #[cfg(windows)]
@@ -598,7 +601,16 @@ fn run(shared: &Mutex<Shared>) {
                 let mut shared = lock(shared);
                 let motor = shared.motors[remote.slot] && shared.taken.elapsed() < STALE;
                 let config = shared.config;
-                (shared.sessions[remote.slot].as_mut().map_or_else(Vec::new, |session| session.poll(now, motor)), config)
+                let speakers = shared.speakers;
+                let reports = shared.sessions[remote.slot].as_mut().map_or_else(Vec::new, |session| {
+                    session.speaker(speakers && remote.read);
+                    let mut reports = session.poll(now, motor);
+                    if let Some(packet) = super::speaker::poll(remote.slot, session.speaker_ready && session.ready(now), motor, now) {
+                        reports.push(packet);
+                    }
+                    reports
+                });
+                (reports, config)
             };
             let mut failed = remote.send(hid, &reports).err().map(|f| Failure { why: format!("a report could not be sent to it, {}", f.why), ..f });
             let mut report = [0u8; 64];

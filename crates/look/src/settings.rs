@@ -2379,6 +2379,10 @@ impl Pages<'_> {
         rows.heading(ui, cx, "Wii Remote");
         page::switch_row(ui, cx, rows, "Play with a real Wii Remote", "wii_remote", &mut self.settings.input.wii_remote);
         let remote = self.settings.input.wii_remote;
+        if remote {
+            page::switch_row(ui, cx, rows, "Physical remote speaker", "wii_remote_speaker", &mut self.settings.input.wii_remote_speaker);
+            rows.note(ui, cx, "Experimental. Switch off to keep remote sounds on the PC.", color::DIM);
+        }
         match host.pad.wii_remotes().filter(|_| remote) {
             None => rows.note(
                 ui,

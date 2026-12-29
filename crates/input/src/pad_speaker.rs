@@ -80,7 +80,7 @@ const REFUSED: u32 = 20;
 /// How loud the player has the remote's sounds, 0 (off) to 1 (an `f32`'s bits).
 static VOLUME: AtomicU32 = AtomicU32::new(1.0f32.to_bits());
 
-fn volume() -> f32 {
+pub(crate) fn volume() -> f32 {
     f32::from_bits(VOLUME.load(Ordering::Relaxed))
 }
 
@@ -175,6 +175,9 @@ pub(crate) fn set_remote(remote: Option<u32>) {
 /// `gain`) from the controller, if it plays that remote's sounds: true if it takes them, so the
 /// PC's speakers do not play them too.
 pub fn push(remote: u32, samples: &[i16], rate: u32, gain: f32) -> bool {
+    if crate::wiimote::speaker::push(remote, samples, rate, gain) {
+        return true;
+    }
     let mut queue = queue();
     if !queue.wanted || queue.remote != Some(remote) || rate == 0 {
         return false;
@@ -198,12 +201,16 @@ pub fn push(remote: u32, samples: &[i16], rate: u32, gain: f32) -> bool {
 
 /// How many of remote `remote`'s samples wait to be played by the controller, if it plays them.
 pub fn backlog(remote: u32) -> Option<usize> {
+    if let Some(count) = crate::wiimote::speaker::backlog(remote) {
+        return Some(count);
+    }
     let queue = queue();
     (queue.wanted && queue.remote == Some(remote)).then_some(queue.samples.len())
 }
 
 /// Stops remote `remote`'s sound (its speaker was switched off or muted).
 pub fn clear(remote: u32) {
+    crate::wiimote::speaker::clear(remote);
     let mut queue = queue();
     if queue.remote == Some(remote) {
         queue.samples.clear();

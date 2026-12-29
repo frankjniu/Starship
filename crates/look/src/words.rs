@@ -1043,6 +1043,8 @@ pub const WORDS: &[(&str, &str, &str)] = &[
         "El segundo mando de Wii, como en la consola: apunta, A inmoviliza y recoge, B dispara, una sacudida gira. Activa Mando de Wii arriba.",
     ),
     ("Wii Remote", "Wiimote", "Mando de Wii"),
+    ("Physical remote speaker", "Haut-parleur de la Wiimote", "Altavoz del mando de Wii"),
+    ("Experimental. Switch off to keep remote sounds on the PC.", "Expérimental. Désactive cette option pour garder le son sur le PC.", "Experimental. Desactívalo para oír el sonido en el PC."),
     ("Play with a real Wii Remote", "Jouer avec une vraie Wiimote", "Usar un mando de Wii real"),
     (
         "A Wii Remote paired with this computer plays as on the console: its buttons, its pointer by a sensor bar, its own shakes and tilts, its Nunchuk and its vibration. Pair it over Bluetooth first (hold 1 and 2 on it while the computer looks for it), then press a button on it.",

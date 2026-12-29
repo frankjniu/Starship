@@ -1031,7 +1031,7 @@ impl Host {
         };
         let config = wiimote::Config { bar, sensitivity: self.settings.wii_remote_sensitivity, shape: self.aspect };
         let remotes = self.remotes.get_or_insert_with(wiimote::Remotes::start);
-        remotes.configure(config, self.settings.co_star == CoStar::WiiRemote);
+        remotes.configure(config, self.settings.co_star == CoStar::WiiRemote, self.settings.wii_remote_speaker);
         Some(remotes)
     }
 
