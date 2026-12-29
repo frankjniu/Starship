@@ -742,8 +742,21 @@ static SHADER: &[u8] = include_bytes!("../shaders/uber.spv");
 /// What the saved pipelines were made of: the drawing's shaders and the tracer's two, whose
 /// pipelines are in the file as well. (Told by the drawing's alone, the file kept the pipelines
 /// of every tracer shader there had been.)
-fn cache_shaders() -> Vec<u8> {
-    [SHADER, SHADER_GENERIC, SHADER_FEW_STAGES, trace::shaders()[0], trace::shaders()[1]].concat()
+fn cache_shaders(dual_source: bool) -> Vec<u8> {
+    let [generic, few, all] = draw_shaders(dual_source);
+    [all, generic, few, trace::shaders()[0], trace::shaders()[1]].concat()
+}
+
+fn draw_shaders(dual_source: bool) -> [&'static [u8]; 3] {
+    if dual_source {
+        [SHADER_GENERIC, SHADER_FEW_STAGES, SHADER]
+    } else {
+        [
+            include_bytes!("../shaders/uber_single_generic.spv"),
+            include_bytes!("../shaders/uber_single_few.spv"),
+            include_bytes!("../shaders/uber_single.spv"),
+        ]
+    }
 }
 
 /// The same for the generic pipelines, and for materials of few texture stages: each has only
@@ -1904,13 +1917,13 @@ struct UberShaders {
 }
 
 impl UberShaders {
-    fn new(d: &ash::Device, one_entry_modules: bool) -> Result<UberShaders> {
+    fn new(d: &ash::Device, one_entry_modules: bool, dual_source: bool) -> Result<UberShaders> {
         let mut made = Vec::with_capacity(3);
         let mut codes = Vec::with_capacity(3);
-        for bytes in [SHADER_GENERIC, SHADER_FEW_STAGES, SHADER] {
+        for bytes in draw_shaders(dual_source) {
             let module = ash::util::read_spv(&mut std::io::Cursor::new(bytes))
                 .map_err(|e| format!("read shader: {e}"))
-                .inspect(|code| codes.push(code.clone()))
+                .inspect(|code| { if one_entry_modules { codes.push(code.clone()); } })
                 .and_then(|code| unsafe { d.create_shader_module(&vk::ShaderModuleCreateInfo::default().code(&code), None) }.map_err(vk_err("create shader module")));
             match module {
                 Ok(module) => made.push(module),
@@ -1971,6 +1984,7 @@ struct Builder {
     /// The render target's colour format, and whether it is an HDR one.
     color_format: vk::Format,
     hdr: bool,
+    dual_source: bool,
     /// The GPU has logic operations; without them a pipeline always writes the colour as it is.
     logic_op: bool,
     /// The depth test is on in the pipelines whose pixel shader writes depth instead of dynamic
@@ -2055,14 +2069,14 @@ impl Builder {
             let (src, dst, op) = if b >> 11 & 1 != 0 {
                 (vk::BlendFactor::ONE, vk::BlendFactor::ONE, vk::BlendOp::REVERSE_SUBTRACT)
             } else {
-                (blend_factor(b >> 8 & 7, true, key.has_alpha), blend_factor(b >> 5 & 7, false, key.has_alpha), vk::BlendOp::ADD)
+                (blend_factor(b >> 8 & 7, true, key.has_alpha, self.dual_source), blend_factor(b >> 5 & 7, false, key.has_alpha, self.dual_source), vk::BlendOp::ADD)
             };
             // On an HDR render target the colour written is divided down (see `hdr_out_scale`),
             // so where the source's colour is a factor, the shader's second output gives it as
             // it is; alpha is not divided and blends as ever.
             let dst_color = match dst {
-                vk::BlendFactor::SRC_COLOR if self.hdr => vk::BlendFactor::SRC1_COLOR,
-                vk::BlendFactor::ONE_MINUS_SRC_COLOR if self.hdr => vk::BlendFactor::ONE_MINUS_SRC1_COLOR,
+                vk::BlendFactor::SRC_COLOR if self.hdr && self.dual_source => vk::BlendFactor::SRC1_COLOR,
+                vk::BlendFactor::ONE_MINUS_SRC_COLOR if self.hdr && self.dual_source => vk::BlendFactor::ONE_MINUS_SRC1_COLOR,
                 other => other,
             };
             let alpha = if b & CONSTANT_ALPHA != 0 { (vk::BlendFactor::ONE, vk::BlendFactor::ZERO, vk::BlendOp::ADD) } else { (src, dst, op) };
@@ -2142,7 +2156,7 @@ impl Builder {
         };
         // Whether the shader gives blending a second colour (dual-source: `@blend_src(1)` in
         // `FragOut`, `FragOutDepth` and `FragOutCutout`).
-        let dual_source = matches!(entry.to_bytes(), b"fs_main" | b"fs_traced" | b"fs_ztex" | b"fs_cutout" | b"fs_traced_cutout");
+        let dual_source = self.dual_source && matches!(entry.to_bytes(), b"fs_main" | b"fs_traced" | b"fs_ztex" | b"fs_cutout" | b"fs_traced_cutout");
         let shader = self.shaders.for_entries(&self.device, words, vertex_entry, entry)?;
         let mut vertex = vk::PipelineShaderStageCreateInfo::default().stage(vk::ShaderStageFlags::VERTEX).module(shader).name(vertex_entry);
         let mut fragment = vk::PipelineShaderStageCreateInfo::default().stage(vk::ShaderStageFlags::FRAGMENT).module(shader).name(entry);
@@ -3237,7 +3251,7 @@ impl CopyPass {
 /// Writes the pipeline cache to `path`, unless it holds just what was read from there at the
 /// start (`read`: see `specialize::Saved::guarded`). Returns how what it wrote is known again, where
 /// the program goes on after it.
-fn save_pipeline_cache(device: &ash::Device, cache: vk::PipelineCache, path: Option<&std::path::Path>, read: Option<(usize, u64)>) -> Option<(usize, u64)> {
+fn save_pipeline_cache(device: &ash::Device, dual_source: bool, cache: vk::PipelineCache, path: Option<&std::path::Path>, read: Option<(usize, u64)>) -> Option<(usize, u64)> {
     let path = path?;
     let reading = sb4_perf::timing();
     let data = unsafe { device.get_pipeline_cache_data(cache) };
@@ -3246,7 +3260,7 @@ fn save_pipeline_cache(device: &ash::Device, cache: vk::PipelineCache, path: Opt
     match data {
         Ok(data) if specialize::unchanged(read, &data) => sb4_perf::slow("pipeline cache unchanged", writing),
         Ok(data) => {
-            let written = specialize::save_cache(path, &cache_shaders(), &data);
+            let written = specialize::save_cache(path, &cache_shaders(dual_source), &data);
             sb4_perf::slow("pipeline cache written", writing);
             match written {
                 #[cfg(target_os = "android")]
@@ -3825,7 +3839,7 @@ fn cuts_softly(state: &RenderState, test: Option<u32>) -> bool {
     mixes_or_adds_by_alpha(state.blend) && state.depth >> 4 & 1 == 0 && !state.depth_from_texture && test.is_some_and(alpha_test_drops)
 }
 
-fn blend_factor(f: u32, is_src: bool, has_alpha: bool) -> vk::BlendFactor {
+fn blend_factor(f: u32, is_src: bool, has_alpha: bool, dual_source: bool) -> vk::BlendFactor {
     match f {
         0 => vk::BlendFactor::ZERO,
         1 => vk::BlendFactor::ONE,
@@ -3833,8 +3847,10 @@ fn blend_factor(f: u32, is_src: bool, has_alpha: bool) -> vk::BlendFactor {
         2 => vk::BlendFactor::SRC_COLOR,
         3 if is_src => vk::BlendFactor::ONE_MINUS_DST_COLOR,
         3 => vk::BlendFactor::ONE_MINUS_SRC_COLOR,
-        4 => vk::BlendFactor::SRC1_ALPHA,
-        5 => vk::BlendFactor::ONE_MINUS_SRC1_ALPHA,
+        4 if dual_source => vk::BlendFactor::SRC1_ALPHA,
+        5 if dual_source => vk::BlendFactor::ONE_MINUS_SRC1_ALPHA,
+        4 => vk::BlendFactor::SRC_ALPHA,
+        5 => vk::BlendFactor::ONE_MINUS_SRC_ALPHA,
         6 if has_alpha => vk::BlendFactor::DST_ALPHA,
         6 => vk::BlendFactor::ONE,
         _ if has_alpha => vk::BlendFactor::ONE_MINUS_DST_ALPHA,
@@ -4231,9 +4247,9 @@ impl Renderer {
             d.create_pipeline_layout(&vk::PipelineLayoutCreateInfo::default().set_layouts(&set_layouts).push_constant_ranges(&ranges), None)
         }
         .map_err(vk_err("create pipeline layout"))?;
-        let shaders = UberShaders::new(&d, gpu.one_entry_modules)?;
+        let shaders = UberShaders::new(&d, gpu.one_entry_modules, gpu.dual_source)?;
         let cache_path = settings.cache_dir.as_ref().map(|dir| dir.join("pipelines.bin"));
-        let saved = cache_path.as_ref().map(|path| specialize::load_cache(path, &gpu.cache_id, &cache_shaders())).unwrap_or_default();
+        let saved = cache_path.as_ref().map(|path| specialize::load_cache(path, &gpu.cache_id, &cache_shaders(gpu.dual_source))).unwrap_or_default();
         let cache_read = saved.guarded;
         // The driver may turn down data its checks pass (another driver version): then none.
         let new_cache = || {
@@ -4249,7 +4265,7 @@ impl Renderer {
             Ok("generic") => SpecMode::Generic,
             _ => SpecMode::Background,
         };
-        let builder = Arc::new(Builder { device: d.clone(), layout, shaders: shaders.clone(), samples, color_format: color.format(), hdr: color == Color::Hdr, logic_op: gpu.logic_op, static_depth_test: gpu.static_depth_test, dynamic_blend: gpu.dynamic_blend.is_some(), cutout: gpu.mask_with_dual_source });
+        let builder = Arc::new(Builder { device: d.clone(), layout, shaders: shaders.clone(), samples, color_format: color.format(), hdr: color == Color::Hdr, dual_source: gpu.dual_source, logic_op: gpu.logic_op, static_depth_test: gpu.static_depth_test, dynamic_blend: gpu.dynamic_blend.is_some(), cutout: gpu.mask_with_dual_source });
         let compilers = match spec {
             SpecMode::Generic => 0,
             SpecMode::Background | SpecMode::Wait => Pool::threads(),
@@ -5295,7 +5311,7 @@ impl Renderer {
         {
             eprintln!("[render] could not put the pipeline caches together: {e}");
         }
-        if let Some(written) = save_pipeline_cache(&d, self.cache, self.cache_path.as_deref(), self.cache_read) {
+        if let Some(written) = save_pipeline_cache(&d, self.gpu.dual_source, self.cache, self.cache_path.as_deref(), self.cache_read) {
             self.cache_read = Some(written);
         }
     }
@@ -11179,7 +11195,7 @@ impl Renderer {
             eprintln!("[render] could not put the pipeline caches together: {e}");
         }
         sb4_perf::closing("compiling threads stopped");
-        save_pipeline_cache(&d, self.cache, self.cache_path.as_deref(), self.cache_read);
+        save_pipeline_cache(&d, self.gpu.dual_source, self.cache, self.cache_path.as_deref(), self.cache_read);
         sb4_perf::closing("pipelines.bin written");
         // Frame generation's presents done first (FSR's threads present on queues of their own).
         if let Some(framegen) = &mut self.framegen {
@@ -11567,6 +11583,24 @@ mod tests {
         }
         // Beyond what a byte holds it holds the most.
         assert_eq!(read(take_back_byte(-9.0)), -4.0);
+    }
+
+    #[test]
+    fn single_source_pipelines_use_only_the_first_colour() {
+        for src in [false, true] {
+            for alpha in [false, true] {
+                for factor in 0..8 {
+                    let dual = blend_factor(factor, src, alpha, true);
+                    let single = blend_factor(factor, src, alpha, false);
+                    assert_eq!(single, match dual {
+                        vk::BlendFactor::SRC1_ALPHA => vk::BlendFactor::SRC_ALPHA,
+                        vk::BlendFactor::ONE_MINUS_SRC1_ALPHA => vk::BlendFactor::ONE_MINUS_SRC_ALPHA,
+                        other => other,
+                    });
+                }
+            }
+        }
+        assert_ne!(cache_shaders(true), cache_shaders(false));
     }
 
     #[test]

@@ -52,6 +52,14 @@ pub fn shaders() -> Vec<Shader> {
     for (name, defines) in [("uber_generic", &["LOOPS"] as &[&str]), ("uber_few", &["FEW_STAGES"])] {
         list.push(Shader { sources: vec![dir.join("uber.wgsl")], defines, spv: dir.join(format!("{name}.spv")) });
     }
+    // GPUs without dualSrcBlend need a module with no second output at all.
+    for (name, defines) in [
+        ("uber_single", &["SINGLE_SOURCE"] as &[&str]),
+        ("uber_single_generic", &["SINGLE_SOURCE", "LOOPS"]),
+        ("uber_single_few", &["SINGLE_SOURCE", "FEW_STAGES"]),
+    ] {
+        list.push(Shader { sources: vec![dir.join("uber.wgsl")], defines, spv: dir.join(format!("{name}.spv")) });
+    }
     // The path tracer (its plain direct pass is the same build, specialised: see `trace::compile`).
     list.push(Shader { sources: vec![dir.join("uber.wgsl"), dir.join("pathtrace.wgsl")], defines: &["PATHTRACE", "LOOPS"], spv: dir.join("pathtrace.spv") });
     // The FSR upscaler writes its picture in the format of the one it is given (8 bits, or 16-bit floats).
@@ -445,6 +453,17 @@ fn main() {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn single_source_variants_have_no_secondary_output() {
+        let variants: Vec<_> = shaders().into_iter().filter(|s| s.defines.contains(&"SINGLE_SOURCE")).collect();
+        assert_eq!(variants.len(), 3);
+        for variant in variants {
+            let source = variant.source().unwrap();
+            assert!(!source.contains("@blend_src") && !source.contains("enable dual_source_blending"));
+            assert_eq!(source.matches("out.color = single_source(w);").count(), 3);
+        }
+    }
 
     #[test]
     fn compiled_shaders_are_up_to_date() {

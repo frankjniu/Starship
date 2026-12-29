@@ -6,7 +6,9 @@
 // from the BP registers. One pipeline layout and two shader pairs cover every material (the
 // second writes depth, for Z textures), so nothing is compiled while the game runs.
 
+//#if !SINGLE_SOURCE
 enable dual_source_blending;
+//#endif
 //#if PATHTRACE
 enable wgpu_ray_query;
 enable wgpu_binding_array;
@@ -1570,21 +1572,33 @@ fn alpha_compare(func: u32, a: i32, reference: i32) -> bool {
 
 //#if !PATHTRACE
 struct FragOut {
+//#if SINGLE_SOURCE
+    @location(0) color: vec4<f32>,
+//#else
     @location(0) @blend_src(0) color: vec4<f32>,
     @location(0) @blend_src(1) blend: vec4<f32>,
+//#endif
 }
 
 // The same, with depth from a Z texture.
 struct FragOutDepth {
+//#if SINGLE_SOURCE
+    @location(0) color: vec4<f32>,
+//#else
     @location(0) @blend_src(0) color: vec4<f32>,
     @location(0) @blend_src(1) blend: vec4<f32>,
+//#endif
     @builtin(frag_depth) depth: f32,
 }
 
 // The same, for cut-outs (leaves, flowers, hair): the samples of the pixel the shape covers.
 struct FragOutCutout {
+//#if SINGLE_SOURCE
+    @location(0) color: vec4<f32>,
+//#else
     @location(0) @blend_src(0) color: vec4<f32>,
     @location(0) @blend_src(1) blend: vec4<f32>,
+//#endif
     @builtin(sample_mask) mask: u32,
 }
 
@@ -1594,6 +1608,18 @@ struct Written {
     color: vec4<f32>,
     blend: vec4<f32>,
 }
+
+//#if SINGLE_SOURCE
+// On a device without a second blend source (e.g. Mali-G615), RGB blending
+// and the alpha write must share one value. Preserve the written alpha unless
+// RGB actually needs the original factor, in which case favour the visible mix.
+fn single_source(w: Written) -> vec4<f32> {
+    let b = bpr(0x41u);
+    let uses_alpha = ((b >> 9u) & 3u) == 2u || ((b >> 6u) & 3u) == 2u;
+    let mix_rgb = (b & 0x809u) == 9u && uses_alpha;
+    return vec4<f32>(w.color.rgb, select(w.color.a, w.blend.a, mix_rgb));
+}
+//#endif
 
 fn outputs(color: vec4<f32>) -> Written {
     var w: Written;
@@ -1639,8 +1665,12 @@ fn main_out(in: Varyings) -> FragOut {
     let s = shade(in);
     var out: FragOut;
     let w = outputs(s.color);
+//#if SINGLE_SOURCE
+    out.color = single_source(w);
+//#else
     out.color = w.color;
     out.blend = w.blend;
+//#endif
     return out;
 }
 
@@ -1661,8 +1691,12 @@ fn fs_ztex(in: Varyings) -> FragOutDepth {
     let s = shade(in);
     var out: FragOutDepth;
     let w = outputs(s.color);
+//#if SINGLE_SOURCE
+    out.color = single_source(w);
+//#else
     out.color = w.color;
     out.blend = w.blend;
+//#endif
     out.depth = s.depth;
     return out;
 }
@@ -1869,8 +1903,12 @@ fn cutout_out(inside: InsideVaryings) -> FragOutCutout {
     let run = (1u << count) - 1u;
     var out: FragOutCutout;
     let w = outputs(s.color);
+//#if SINGLE_SOURCE
+    out.color = single_source(w);
+//#else
     out.color = w.color;
     out.blend = w.blend;
+//#endif
     out.mask = ((run << turn) | (run >> (n - turn))) & ((1u << n) - 1u);
     return out;
 }

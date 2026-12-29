@@ -1110,6 +1110,8 @@ pub struct Gpu {
     /// A pixel shader may write the sample mask beside dual-source colours. Adreno's driver
     /// fails such a pipeline, so its alpha-tested edges are not smoothed by the samples.
     pub mask_with_dual_source: bool,
+    /// Whether blending can use a factor separate from the alpha written to the target.
+    pub dual_source: bool,
     /// Pixel shaders can write to storage buffers (`fragmentStoresAndAtomics`): how HDR keeps
     /// the interface's coverage of each pixel.
     pub fragment_atomics: bool,
@@ -1631,16 +1633,12 @@ impl Gpu {
         cache_id[8..].copy_from_slice(&props.pipeline_cache_uuid);
 
         let supported = unsafe { instance.get_physical_device_features(physical) };
-        let missing: Vec<&str> = [
-            ("dual-source blending", supported.dual_src_blend),
-            ("anisotropic filtering", supported.sampler_anisotropy),
-        ]
-        .iter()
-        .filter(|(_, s)| *s == vk::FALSE)
-        .map(|(n, _)| *n)
-        .collect();
-        if !missing.is_empty() {
-            return Err(format!("{device_name} lacks required Vulkan features: {}", missing.join(", ")));
+        if supported.sampler_anisotropy == vk::FALSE {
+            return Err(format!("{device_name} lacks required Vulkan features: anisotropic filtering"));
+        }
+        let dual_source = supported.dual_src_blend == vk::TRUE;
+        if !dual_source {
+            eprintln!("[render] {device_name}: single-source blending (some alpha effects may differ)");
         }
         let exts = unsafe { instance.enumerate_device_extension_properties(physical) }.map_err(vk_err("list device extensions"))?;
         let has = |name: &CStr| exts.iter().any(|e| unsafe { CStr::from_ptr(e.extension_name.as_ptr()) } == name);
@@ -1756,7 +1754,7 @@ impl Gpu {
             .independent_blend(independent_blend)
             .logic_op(logic_op)
             .shader_storage_image_extended_formats(storage_extended_formats)
-            .dual_src_blend(true)
+            .dual_src_blend(dual_source)
             .sampler_anisotropy(true)
             .fragment_stores_and_atomics(fragment_atomics)
             .shader_sampled_image_array_dynamic_indexing(ray_tracing)
@@ -2098,6 +2096,7 @@ impl Gpu {
             bc7,
             one_entry_modules: adreno,
             mask_with_dual_source: !adreno,
+            dual_source,
             fragment_atomics,
             exclusive_control,
             hdr_metadata,
