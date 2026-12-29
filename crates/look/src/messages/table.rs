@@ -566,7 +566,8 @@ pub(super) const TARGETS: &[Target] = &[
         file: "MarioFaceShipZone.msbt",
         label: "Tico061",
         // The second picture is the spin's.
-        en: edit(2, &[Picture(1, "controller")]),
+        // The full label makes the English co-op prompt split a word mid-line (#13).
+        en: edit(2, &[Picture(1, "pad")]),
         fr: edit(2, &[Picture(1, "manette")]),
         es: edit(2, &[Picture(1, "control")]),
         de: edit(2, &[Text(1, "einer zweiten {remote} Wii-Fernbedienung", "einem zweiten Controller")]),
@@ -579,7 +580,8 @@ pub(super) const TARGETS: &[Target] = &[
         archive: "SceneCommonMessage.arc",
         file: "Meister.msbt",
         label: "Meister_10EventTalk_Flow000",
-        en: edit(1, &[Picture(1, "controller")]),
+        // The full label makes the English co-op prompt split a word mid-line (#13).
+        en: edit(1, &[Picture(1, "pad")]),
         fr: edit(1, &[Picture(1, "manette")]),
         es: edit(1, &[Picture(1, "control")]),
         de: edit(1, &[Text(1, "einer weiteren {remote} Wii-Fernbedienung", "einem weiteren Controller")]),

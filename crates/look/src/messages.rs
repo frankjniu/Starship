@@ -874,6 +874,17 @@ mod tests {
     }
 
     #[test]
+    fn english_co_op_prompts_leave_room_beside_the_replaced_icon() {
+        for (label, example) in [("Tico061", "Use a @ here.\nMore instructions @"), ("Meister_10EventTalk_Flow000", "Use a @ here.\nMore instructions.")] {
+            let target = TARGETS.iter().find(|t| t.label == label).unwrap();
+            let Says::Edits(change) = target.says(Dialect::ENGLISH) else { panic!("no edits for {label}") };
+            let result = apply(example, change, Class::Pad).unwrap();
+            assert!(result.starts_with("Use a pad here.\n"), "{label}: {result}");
+            assert_eq!(result.lines().count(), 2);
+        }
+    }
+
+    #[test]
     fn the_second_players_messages_show_that_players_pictures() {
         use crate::prompts::Wii;
         // "Press A, shoot with B, shake the remote", and a remote by name before it all.
