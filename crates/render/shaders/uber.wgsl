@@ -437,10 +437,18 @@ fn rgba(w: u32) -> vec4<f32> {
     return vec4<f32>(f32(w >> 24u), f32((w >> 16u) & 255u), f32((w >> 8u) & 255u), f32(w & 255u)) / 255.0;
 }
 
+// Unset light registers may contain any bit pattern. Test the exponent
+// directly so fast floating-point comparisons cannot turn NaNs into light.
+fn finite_light(value: f32) -> bool {
+    return (bitcast<u32>(value) & 0x7f800000u) != 0x7f800000u;
+}
+
 fn safe_normalize(v: vec3<f32>) -> vec3<f32> {
-    // A select evaluates both sides. Never divide by zero on a light
-    // coincident with a vertex, even on drivers that speculate the quotient.
-    return v * inverseSqrt(max(dot(v, v), 1e-20));
+    let len2 = dot(v, v);
+    if (!finite_light(len2) || len2 <= 1e-20) {
+        return vec3<f32>(0.0);
+    }
+    return v * inverseSqrt(len2);
 }
 
 // Row r of the matrix starting at row m of position/texture matrix memory.
@@ -522,7 +530,7 @@ struct InsideVaryings {
 // the direction of lights that shine all round unset, so c can be anything, infinite or not a
 // number included, which must not put the light out.
 fn finite_attenuation(num: f32, den: f32) -> f32 {
-    let defined = abs(den) > 1e-12;
+    let defined = finite_light(num) && finite_light(den) && abs(den) > 1e-12;
     return select(0.0, num / select(1.0, den, defined), defined);
 }
 
@@ -577,6 +585,9 @@ fn light_factor(i: u32, diffuse: u32, attn_fn: u32, at: vec3<f32>, facing: vec3<
     if (attn_fn == 3u) {
         // Spotlight with distance attenuation.
         let dist2 = dot(dir, dir);
+        if (!finite_light(dist2)) {
+            return 0.0;
+        }
         let dist = sqrt(dist2);
         dir = dir / max(dist, 1e-10);
         let c = max(0.0, dot(dir, ldir));
@@ -604,7 +615,8 @@ fn light_factor(i: u32, diffuse: u32, attn_fn: u32, at: vec3<f32>, facing: vec3<
     } else if (diffuse == 2u) {
         lit = max(0.0, dot(dir, n));
     }
-    return attn * lit;
+    let factor = attn * lit;
+    return select(0.0, factor, finite_light(factor));
 }
 
 // One lighting channel (colour or alpha control word).
@@ -2532,12 +2544,15 @@ fn traced_light(in: Varyings, a: vec4<i32>) -> vec4<i32> {
     }
     diffuse = mix(diffuse, vec3<f32>(1.0), afar);
     specular *= 1.0 - afar;
-    let lit = to_linear(vec3<f32>(a.rgb) / 255.0);
+    let unshaded_signal = vec3<f32>(a.rgb) / 255.0;
+    let lit = to_linear(unshaded_signal);
     if (!lit0 && !lit1 && (pc.native_lod & 0x100000u) == 0u && (pc.samples & 0x400u) != 0u) {
         // (What glows is not shaded: lava under a bridge went dark. Only what flows, its
         // textures moving over it, or is seen through: told by its colour alone, a machine's
         // deck painted yellow took no shadow at all, as lava takes none.)
-        diffuse = mix(diffuse, max(diffuse, vec3<f32>(1.0)), glows_by_color(lit));
+        // The thresholds describe encoded colour. Linearisation had pushed
+        // mid-red texels below the crust cutoff, especially under a shadow.
+        diffuse = mix(diffuse, max(diffuse, vec3<f32>(1.0)), glows_by_color(unshaded_signal));
     }
     let own = to_linear(vec3<f32>(b.rgb) / 255.0);
     let shaded = own + max(lit - own, vec3<f32>(0.0)) * diffuse;
