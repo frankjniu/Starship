@@ -158,7 +158,7 @@ const AFTER_RESET: std::time::Duration = std::time::Duration::from_secs(3);
 /// Whether a line the build wrote says its graphics card had no memory left for a piece of work.
 fn out_of_memory(line: &str) -> bool {
     let line = line.to_ascii_lowercase();
-    ["out of device memory", "out_of_device_memory", "out-of-memory", "out of memory"].iter().any(|said| line.contains(said))
+    ["out of device memory", "out_of_device_memory", "out-of-memory", "out of memory", "outofmemory"].iter().any(|said| line.contains(said))
 }
 
 /// The textures done, as a line of the build's says it (`[hd-pack] 120/3300 textures, ...`).
@@ -169,6 +169,12 @@ fn textures_done(line: &str) -> Option<usize> {
     done.parse().ok()
 }
 
+// Honour the user's tile ceiling in the supervisor as well as the worker.
+// Start small enough to avoid known driver timeouts on the first attempt.
+fn first_way(limit: u32) -> usize {
+    WAYS.iter().position(|&(size, _, _)| size <= limit).unwrap_or(WAYS.len() - 1)
+}
+
 /// Makes the pack in a process of this program's own and watches it: where its graphics device
 /// is lost (the driver reset) or its memory runs out, it is started again the next way of
 /// [`WAYS`], and the last way again while each try makes more textures. Anything else it ends with ends this too, its exit
@@ -176,9 +182,11 @@ fn textures_done(line: &str) -> Option<usize> {
 fn supervise(args: &[String]) -> ExitCode {
     let Ok(me) = std::env::current_exe() else { return outcome(run(args)) };
     let dispatch = std::env::var(DISPATCH).ok().and_then(|v| v.parse::<usize>().ok()).unwrap_or(nets::DISPATCH_MACS);
-    let (mut way, mut more, mut best) = (0, 0, None::<usize>);
+    let limit = std::env::var(TILE).ok().and_then(|v| v.parse().ok()).filter(|v| (32..=256).contains(v)).unwrap_or(256);
+    let (mut way, mut more, mut best) = (first_way(limit), 0, None::<usize>);
     loop {
         let (tile, shorter, full) = WAYS[way];
+        let tile = tile.min(limit);
         let mut command = Command::new(&me);
         command.args(args).env(WORKER, "1").env(TILE, tile.to_string()).stdin(Stdio::inherit()).stdout(Stdio::inherit()).stderr(Stdio::piped());
         if shorter > 1 && dispatch > 0 {
@@ -246,6 +254,7 @@ fn supervise(args: &[String]) -> ExitCode {
             return ExitCode::FAILURE;
         }
         let (tile, _, full) = WAYS[way];
+        let tile = tile.min(limit);
         eprintln!(
             "[hd-pack] {} as textures were made: going on where the build stopped, \
              with tiles of {tile} texels and shorter pieces of work{}",
@@ -260,7 +269,9 @@ fn supervise(args: &[String]) -> ExitCode {
 /// got to `done` textures where the best before got to `best`, or having `worked` [`WORKED`] or
 /// longer: the way of the next try and how many times the last way has been tried again, or none.
 fn next_try(way: usize, more: usize, best: Option<usize>, done: Option<usize>, worked: bool) -> Option<(usize, usize)> {
-    let made_more = worked || done.is_some_and(|d| best.is_none_or(|b| d > b));
+    // Allow one unreported interval. Further resets on the same texture
+    // must not cause twenty more driver resets just because loading took time.
+    let made_more = (worked && more == 0) || done.is_some_and(|d| d > best.unwrap_or(0));
     if way + 1 < WAYS.len() {
         Some((way + 1, more))
     } else if made_more && more < MORE_TRIES {
@@ -980,9 +991,19 @@ mod supervise_tests {
         assert_eq!(next_try(last, 0, Some(10), Some(40), false), Some((last, 1)));
         assert_eq!(next_try(last, 1, Some(40), Some(40), false), None);
         assert_eq!(next_try(last, 1, Some(40), None, false), None);
-        // A try that worked a while got on, whether a report said so before the reset or not.
-        assert_eq!(next_try(last, 1, Some(40), Some(40), true), Some((last, 2)));
+        assert_eq!(next_try(last, 0, Some(40), Some(40), true), Some((last, 1)));
+        assert_eq!(next_try(last, 1, Some(40), Some(40), true), None);
+        assert_eq!(next_try(last, 1, Some(40), Some(41), true), Some((last, 2)));
+        assert_eq!(next_try(last, 0, None, Some(0), false), None);
         assert_eq!(next_try(last, MORE_TRIES, Some(40), Some(50), true), None);
+    }
+
+    #[test]
+    fn a_tile_override_can_skip_known_bad_dispatch_sizes() {
+        assert_eq!(first_way(256), 0);
+        assert_eq!(first_way(128), 1);
+        assert_eq!(first_way(96), 2);
+        assert_eq!(first_way(32), 2);
     }
 
     #[test]

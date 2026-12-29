@@ -27,13 +27,15 @@ pub fn device_lost(message: &str) -> bool {
     } else {
         message
     };
-    ["device is lost", "device has been lost", "device was lost", "device lost", "devicelost", "device_lost", "device is poisoned"]
+    ["device is lost", "device has been lost", "device was lost", "device lost", "devicelost", "device_lost", "device is poisoned",
+     "driver timed out", "driver timeout", "device_removed", "device_hung"]
         .iter().any(|said| line.contains(said))
 }
 
 #[test]
 fn vulkan_and_wgpu_driver_resets_are_recognized() {
-    for line in ["Vulkan: The logical device has been lost", "ERROR_DEVICE_LOST", "DeviceLost", "Device is lost", "device was lost", "The device is poisoned"] {
+    for line in ["Vulkan: The logical device has been lost", "ERROR_DEVICE_LOST", "DeviceLost", "Device is lost", "device was lost", "The device is poisoned",
+                 "The graphics driver timed out", "AMD driver timeout", "DXGI_ERROR_DEVICE_REMOVED", "DXGI_ERROR_DEVICE_HUNG"] {
         assert!(device_lost(line), "{line}");
     }
     for line in ["[hd-pack] 4/10 textures", "No space left on device", "out of device memory"] {

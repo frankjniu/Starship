@@ -354,12 +354,12 @@ pub fn painted_levels(t: &GameTexture) -> bool {
 ///
 /// A texture whose levels are painted gets a second chain as well: a copy of each level, one for
 /// each way it is stored with painted levels (`f.stored()`; `f.texture` is `t`).
-pub fn hd_levels(f: &Found, level0: &Rgba, up: &Upscaler, how: upscale::Make) -> (Option<Chains>, Made) {
+pub fn hd_levels(f: &Found, level0: Rgba, up: &Upscaler, how: upscale::Make) -> (Option<Chains>, Made) {
     let (t, uses) = (&f.texture, &f.uses[..]);
     let wrap = (t.wrap_s, t.wrap_t);
-    let kind = upscale::kind_of(t, uses, level0);
-    let (top, made) = top_level(level0, kind, wrap, up, how);
-    if same_picture(level0, &top, wrap) {
+    let kind = upscale::kind_of(t, uses, &level0);
+    let (top, made) = top_level(&level0, kind, wrap, up, how);
+    if same_picture(&level0, &top, wrap) {
         return (None, Made::Same);
     }
     // Each level of a texture with painted levels shows something of its own, and the game
@@ -386,19 +386,21 @@ pub fn hd_levels(f: &Found, level0: &Rgba, up: &Upscaler, how: upscale::Make) ->
     let half: fn(&Rgba) -> Rgba = if kind.intensity { down2_plain } else { down2 };
     let mut levels = vec![top];
     levels.push(half(&levels[0]));
-    let mut box_filtered = level0.clone();
-    for j in 0..t.levels {
-        let next = if j == 0 {
-            level0.clone()
+    // Keep the decoded base in the chain. Only the smaller reference
+    // levels need separate storage, even for textures with painted mips.
+    if t.levels > 0 {
+        levels.push(level0);
+    }
+    let mut reference = None;
+    for j in 1..t.levels {
+        let filtered = half(reference.as_ref().unwrap_or(&levels[2]));
+        let own = upscale::decode_level(t, j);
+        let next = if fidelity::mean_difference(&filtered, &own) > ARBITRARY_MIP {
+            own
         } else {
-            box_filtered = half(&box_filtered);
-            let own = upscale::decode_level(t, j);
-            if fidelity::mean_difference(&box_filtered, &own) > ARBITRARY_MIP {
-                own
-            } else {
-                half(levels.last().unwrap())
-            }
+            half(levels.last().unwrap())
         };
+        reference = Some(filtered);
         levels.push(next);
     }
     let small = small_levels(levels.last().unwrap(), kind.intensity);
@@ -635,7 +637,7 @@ fn make_one(
         _ => word.how(),
     };
     let stopped = "the compression threads stopped";
-    match how.map(|how| hd_levels(f, &level0, up, how)) {
+    match how.map(|how| hd_levels(f, level0, up, how)) {
         Some((Some(chains), _)) if painted_only.contains(&f.key) => {
             progress.lock().unwrap().summary.painted += chains.painted.len();
             sender.send(Job { key: f.key, levels: None, painted: chains.painted }).map_err(|_| stopped)?;
@@ -1075,7 +1077,7 @@ fn make_groups_alike(
             continue;
         }
         let level0 = upscale::decode_level(&f.texture, 0);
-        let (levels, now) = hd_levels(f, &level0, up, theirs.how());
+        let (levels, now) = hd_levels(f, level0, up, theirs.how());
         let path = file_for(pack, f.key);
         match levels {
             Some(chains) => {
