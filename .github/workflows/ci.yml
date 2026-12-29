@@ -142,3 +142,50 @@ jobs:
           echo "changes: $CHANGES, test: $TEST"
           case "$CHANGES" in success) ;; *) exit 1 ;; esac
           case "$TEST" in success|skipped) ;; *) exit 1 ;; esac
+
+  # Manual builds also produce a shared Android package. This read-only runner
+  # never sees release signing keys. Sign the checked artifact offline.
+  android-package:
+    if: github.event_name == 'workflow_dispatch'
+    runs-on: ubuntu-24.04
+    timeout-minutes: 45
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - name: Build the native frontend and SDL dependencies
+        shell: bash
+        run: |
+          set -euo pipefail
+          rustup update stable --no-self-update
+          rustup default stable
+          rustup target add aarch64-linux-android
+          export ANDROID_NDK_HOME="${ANDROID_NDK_LATEST_HOME:-$ANDROID_NDK_HOME}"
+          export JAVA_HOME="$JAVA_HOME_17_X64"
+          echo "JAVA_HOME=$JAVA_HOME" >> "$GITHUB_ENV"
+          android/fetch-sdl.sh
+          android/build-libarchive.sh android
+          android/build-adrenotools.sh
+          BIN="$ANDROID_NDK_HOME/toolchains/llvm/prebuilt/linux-x86_64/bin"
+          export CC_aarch64_linux_android="$BIN/aarch64-linux-android31-clang"
+          export CXX_aarch64_linux_android="$BIN/aarch64-linux-android31-clang++"
+          export AR_aarch64_linux_android="$BIN/llvm-ar"
+          export CARGO_TARGET_AARCH64_LINUX_ANDROID_LINKER="$CC_aarch64_linux_android"
+          export CARGO_TARGET_AARCH64_LINUX_ANDROID_RUSTFLAGS="--remap-path-prefix=$PWD=FaceShip -C link-arg=-Wl,-z,max-page-size=16384"
+          cargo build --manifest-path android/front/Cargo.toml --locked --release --target aarch64-linux-android
+          cp android/front/target/aarch64-linux-android/release/libfaceship_front.so android/app/src/main/jniLibs/arm64-v8a/
+      - name: Check the player-data-free APK and run JVM tests
+        working-directory: android
+        run: |
+          set -euo pipefail
+          test ! -e keystore.properties
+          ./gradlew --no-daemon -Pfaceship.shared=true assembleRelease testReleaseUnitTest
+          apk=app/build/outputs/apk/release/app-release.apk
+          scripts/check-shared-apk.sh "$apk"
+          sha256sum "$apk"
+      - uses: actions/upload-artifact@v4
+        with:
+          name: android-shared-for-signing
+          path: android/app/build/outputs/apk/release/app-release.apk
+          if-no-files-found: error
+          retention-days: 7
