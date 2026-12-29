@@ -5,6 +5,19 @@ Europe's `SB4P01`, Japan's `SB4J01`, Asia's `SB4W01`: see "The game's versions")
 or extracted. North America's disc's internal name is `SUPER MARIO GALAXY MORE`. Everything is
 written in Rust.
 
+## Maintenance verification
+
+The desktop launcher and game share the mods directory recorded in the settings. Regression
+tests cover the default and custom directories, installs interrupted halfway through, stale
+job cleanup, loadout matching, and resetting a custom program. Automatic updates respect
+disabled HD textures. An explicit update still uses the choices on its own page.
+
+For a release, check suspend and resume with Anti-Lag on AMD Linux, the SDK 2.x provider
+on a supported Radeon, and first launch plus transparent effects on a Mali without dual-source
+blending. Compare an Adreno's stock driver and a custom driver. Check the two world sizes
+in an OpenXR headset and confirm the pointer binding on a controller. A stand-in build and
+the shader tests cannot establish the visual results or frame time on those devices.
+
 ## Goals
 
 1. **Full static recompilation in Rust.** Every PowerPC function in the game's executable is

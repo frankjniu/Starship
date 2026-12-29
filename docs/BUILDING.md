@@ -61,10 +61,21 @@ to fetch; it was not offered before only because the game asked the kit which ve
 graphics card). It runs through Vulkan, takes the same render resolutions and frame generation as FSR 3.1, and is the
 anti-aliasing too. It has been run here on one Radeon RX 7900 XT and no other card. It costs the graphics card more: at a 3424x1346
 window on that card the upscaler takes about 3 ms a picture at every render resolution from Ultra performance to Native
-(FSR 3.1: 0.5 ms at Quality), so with path tracing fewer pictures between the game's own may fit. Where the card or its driver
-has no FSR 4 or cannot start it, or the kit is not there, or the system is not Windows (Linux and macOS have the game's own
-FSR 3.1 passes), FSR 3.1 runs in its place, and the settings page and the game's log say so. `upscaler = "fsr4"` is the
-setting's word.
+(FSR 3.1: 0.5 ms at Quality), so with path tracing fewer pictures between the game's own may fit. Where FSR 4 cannot start, the game can fall back to FSR 3.1.
+The setting is `upscaler = "fsr4"`.
+
+### Linux FidelityFX kits
+
+On Linux, the existing `libamd_fidelityfx_vk.so` kit supports FSR 3.1. For experimental SDK 2.x
+support, put a compatible Vulkan loader and upscaler together in `hd/kits/fsr/sdk2/` under
+the checkout. The two files are `libamd_fidelityfx_loader_vk.so` and `amd_fidelityfx_upscaler_vk.so`.
+Both names are accepted with or without the `lib` prefix. Only use trusted builds of these native
+libraries. Setup does not fetch them.
+
+A complete pair takes priority over the older kit. An incomplete pair is ignored. Seeing FSR 4
+in the menu confirms file detection. Actual support depends on the provider, card and driver.
+Check the game log to see which upscaler started. To return to the old kit, move the pair out
+of `sdk2` with the game closed.
 
 If the checkout is deep, the Windows linker can fail with `LNK1104` (paths over 260 characters):
 `sb4 build` then points cargo's intermediate files at a short folder itself, and says when the
@@ -97,7 +108,11 @@ Mii library's own file, which the builder does not read, and put together while 
 In the game a few more still show their originals: the hundred or so textures whose smaller
 mip levels are painted to change with distance (cloud layers, lava, some grass), whose copies
 are not finished, and any texture while a draw reads it as numbers and not as a picture (warp
-maps, depth). The first build takes about 50 minutes on a fast GPU; `sb4 hd-pack` makes or finishes it alone and picks up where an interrupted
+maps, depth). A first build can take hours on Steam Deck. The 50-minute estimate is for a fast
+desktop GPU. Watch the live estimate after work begins. To play sooner, leave the HD pack
+unchecked or pass `--no-hd`. When HD textures are off in the graphics settings, automatic updates
+skip the pack. You can still choose it in a manual update.
+`sb4 hd-pack` makes or finishes it alone and picks up where an interrupted
 run stopped. The models' weights are downloaded once into `hd/models` and checked against a pinned
 SHA-256. The game and the launcher both draw from the pack by default; Settings, Graphics, HD
 textures turns it off for both. Like the rest of your game's files, the pack is git-ignored. Four models share

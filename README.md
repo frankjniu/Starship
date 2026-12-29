@@ -98,7 +98,7 @@ Path tracing covers the whole game on GPUs with Vulkan ray tracing. It isn't ava
 
 In VR you can play on a big screen in a virtual room, stand inside the game's world (Immersive), or see it through Mario's eyes with his gloves on your hands (First person).
 
-Riivolution mods work. The launcher can browse GameBanana's mods for the game and install them. [docs/PLAYING.md](docs/PLAYING.md) lists everything else.
+The launcher can browse and install Riivolution mods from GameBanana. In **Mods**, save a set of enabled mods and their order as a loadout. On desktop, **Game Files** lets you choose the mods folder and game program. See [Playing FaceShip](docs/PLAYING.md) for controls, graphics and setup.
 
 <p><img src="art/head-playing.webp" width="100%" alt="Controls and settings"></p>
 

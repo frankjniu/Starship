@@ -19,7 +19,7 @@ Back to the [README](../README.md).
   Reconstruction and frame generation), AMD FSR 3.1 (with frame generation), AMD FSR 4 (a neural
   network, on Radeon RX 6000 cards and newer) and Intel XeSS; on Linux
   NVIDIA DLSS with Ray Reconstruction, through NVIDIA's driver (x86-64), and on Linux and macOS
-  the game's own FSR 3.1 upscaler. NVIDIA
+  the game's own FSR 3.1 upscaler. Linux also accepts a [local SDK 2.x kit](BUILDING.md#linux-fidelityfx-kits) for experimental FSR 4 support. NVIDIA
   Reflex on Windows, and on Linux where NVIDIA's driver offers it. On macOS, HDR through EDR and a
   Low latency mode (experimental).
 - **Path tracing.** The whole game can be path traced: light, shadows, light from around and
@@ -78,7 +78,7 @@ has no use for.
 | XeSS, frame generation | yes | no | no |
 | NVIDIA Reflex | yes | where NVIDIA's driver offers it | a Low latency mode in its place |
 | HDR | yes | KDE Plasma 6 on Wayland, or gamescope | through EDR, on screens that have it |
-| HD texture pack builder | yes | built by a contributor on an AMD card (RX 9070 XT: 3400 textures in 37 minutes) | through wgpu onto Metal; not yet run (Burn's own Metal kernels failed on an M4) |
+| HD texture pack builder | yes | built by a contributor on an AMD card (RX 9070 XT: 3400 textures in 37 minutes) | wgpu on Metal, [confirmed on an M4 with 1.1.4](https://github.com/tangerineturtle1/Faceship/issues/21) |
 | VR | yes | played in a Meta Quest 3 through WiVRn by a contributor | no |
 
 The game needs a GPU with Vulkan 1.3: on macOS through MoltenVK. The launcher draws with Vulkan
@@ -93,6 +93,22 @@ Start `target/release/sb4-launcher.exe` (on Linux and macOS `target/release/sb4-
 folder or disc image if it does not find it on its own, set your controls, and press Play. The
 launcher stays open while you play. The game can also be started on its own: from `game/`, run
 `target/release/sb4-game` (`.exe` on Windows). [PLAN.md](../PLAN.md) lists its options.
+
+On desktop, **Game Files → Game Program** selects the program that Play launches. Choose a
+trusted build. Changing it can change where the launcher looks for saves. Clear the field to
+return to automatic discovery. Neither action moves your saves.
+
+**Center Pointer** can be assigned in the controls for a keyboard or gamepad. Without a gamepad
+binding, pressing the right stick still recenters the pointer if the stick button is free.
+With a headset, set **World size** separately in Immersive and First person. Immersive starts at
+life size. Changing the scale leaves the game's camera movements in place.
+
+On Linux, AMD Anti-Lag can stall after the computer sleeps. FaceShip stops asking the driver
+to pace frames after a detected suspend or a half-second driver stall. Restart the game to try
+Anti-Lag again. Your saved setting stays the same.
+
+On devices without Vulkan dual-source blending, FaceShip uses a single blend source. Some
+transparency and alpha effects may differ. Include the device name, driver and scene in a report.
 
 To start it from Steam (Big Picture, or the Steam Deck's Game Mode), `target/release/sb4 steam`
 adds the launcher to Steam as a non-Steam game, for every Steam user on the PC, on Windows and
@@ -159,9 +175,18 @@ repository.
 
 ## Mods
 
+On desktop, **Game Files → Mods Folder** changes where the launcher installs mods and the game
+reads them. Select the parent of the individual mod folders. Clear the field to use `mods`
+next to `settings.toml` again. Existing files stay where they are. If you set `mods_dir` in the
+`[game]` section by hand, a relative path starts at the settings file's folder.
+
+Under **Mods → Loadouts**, save the enabled folders in their current order. Selecting a loadout
+takes effect on the next start. Missing folders are listed and kept in the saved loadout so
+you can reinstall them. A loadout does not copy mod files.
+
 Mods made for Riivolution can be played, as GameBanana's mods for the game come: a folder laid
 out as the root of an SD card for Riivolution (`riivolution/*.xml` and the files they name). In
-the launcher, Home, Mods lists the mods in the `mods` folder beside the settings file, each
+the launcher, Home, Mods lists the mods in the selected folder, each
 switched on or off for the game's next start (where two replace the same file, the one turned on
 first wins), and browses GameBanana's mods for the game, with their pictures, descriptions and
 credits. Install takes one with a click: only a file GameBanana's own scan calls clean, from

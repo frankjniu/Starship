@@ -147,7 +147,8 @@ If a Windows setup program is started on Linux through Wine or Proton, it says s
 tells where the Linux one is: use the Linux one.
 
 The first time takes about 15 minutes on a recent PC: more when Rust or the build tools are
-installed first, and about 50 minutes more on a fast GPU for the HD texture pack. Your game is
+installed first. The optional HD pack takes about 50 minutes on a fast graphics card and can
+take hours on Steam Deck. You can leave it unchecked and build it later. Your game is
 never downloaded; the internet is needed for Rust, the build's libraries and the optional parts.
 If your image is encrypted and you have no key file, make an RVZ image of it with Dolphin (right-
 click the game, Convert File), which needs none.
