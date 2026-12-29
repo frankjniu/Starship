@@ -570,7 +570,7 @@ pub fn download(file: &File, folder: &Path, progress: &dyn Fn(u64) -> bool) -> R
             if !on_gamebanana(&response.get_uri().to_string()) {
                 return Err("the download went on elsewhere than GameBanana: it is not kept".into());
             }
-            match response.status() {
+            match response.status().as_u16() {
                 206 if resumes_at(&response) == Some(done) => {}
                 // A server ignoring Range is sending a complete file again.
                 200 => {
