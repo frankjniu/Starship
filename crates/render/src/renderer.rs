@@ -1183,8 +1183,19 @@ fn hd_memory_cap(heaps: &[(u64, bool)], free: Option<u64>, set: Option<&str>) ->
         return usize::try_from(mib.saturating_mul(1 << 20)).unwrap_or(usize::MAX);
     }
     let own = heaps.iter().filter(|(_, local)| *local).map(|(size, _)| *size).max().unwrap_or(0);
-    let most = free.map_or(own / 2, |free| (own / 2).min(free / 4));
-    usize::try_from(most).unwrap_or(usize::MAX).max(256 << 20)
+    let default = (own / 2).max(256 << 20);
+    let most = free.map_or(default, |free| default.min(free / 4));
+    usize::try_from(most).unwrap_or(usize::MAX)
+}
+
+// Optional assets should yield to render targets, staging and the rest of
+// the desktop. Limit this batch too, since replacing an image retires the
+// old allocation only when its last in-flight frame finishes.
+fn optional_upload_room(budget: Option<(u64, u64)>, required: usize) -> usize {
+    let Some((used, total)) = budget.filter(|&(_, total)| total != 0) else { return usize::MAX };
+    let reserve = (total / 10).min(256 << 20);
+    let room = total.saturating_sub(used).saturating_sub(reserve);
+    usize::try_from(room).unwrap_or(usize::MAX).saturating_sub(required)
 }
 /// The most staging room a frame slot keeps once frames need no more than a quarter of it.
 const STAGING_KEPT: u64 = 64 << 20;
@@ -5858,6 +5869,10 @@ impl Renderer {
         let mut hd_bytes = 0usize;
         // What the frame puts in place besides: the HD copies share what is left of the budget.
         let own = frame.uploads.iter().map(|u| u.rgba.len().div_ceil(16) * 16).sum::<usize>() + geometry;
+        let mut room = None;
+        if !self.hd_ready.is_empty() {
+            room = Some(optional_upload_room(self.gpu.vram_usage(), own));
+        }
         while let Some(loaded) = self.hd_ready.pop_front() {
             let held = loaded.bytes();
             // A texture let go of meanwhile, or uploaded anew and its copy asked for again (the
@@ -5889,11 +5904,13 @@ impl Renderer {
             // Past what the copies may take of the card's memory, the original stays. (The
             // maps of the surfaces' materials count with them: see `maps_held`.)
             let replaced = self.hd_held.get(&loaded.id).copied().unwrap_or(0);
-            if self.hd_held_total.saturating_sub(replaced) + self.maps_held + hd_bytes + size > self.hd_cap {
+            if hd_bytes + size > room.unwrap_or(usize::MAX)
+                || self.hd_held_total.saturating_sub(replaced) + self.maps_held + hd_bytes + size > self.hd_cap
+            {
                 if !self.hd_capped_said {
                     self.hd_capped_said = true;
                     eprintln!(
-                        "[render] the HD copies have reached {} MiB of the graphics card's memory: textures past it keep their originals (SB4_HD_MEMORY sets another figure, in MiB)",
+                        "[render] GPU budget or HD limit ({} MiB) reached, keeping original textures",
                         self.hd_cap >> 20
                     );
                 }
@@ -5939,7 +5956,9 @@ impl Renderer {
         while let Some(loaded) = self.maps_ready.pop_front() {
             let size: usize = [&loaded.normal, &loaded.material].into_iter().flatten().flat_map(|t| &t.levels).map(|l| l.len().div_ceil(16) * 16).sum();
             let wanted = self.maps.get(&loaded.key).is_some_and(|m| m.asked);
-            let full = self.hd_held_total + self.maps_held + hd_bytes + map_bytes + size > self.hd_cap;
+            let available = *room.get_or_insert_with(|| optional_upload_room(self.gpu.vram_usage(), own));
+            let full = hd_bytes + map_bytes + size > available
+                || self.hd_held_total + self.maps_held + hd_bytes + map_bytes + size > self.hd_cap;
             if size == 0 || !wanted || full {
                 if let Some(maps) = self.maps.get_mut(&loaded.key).filter(|_| wanted) {
                     maps.asked = false;
@@ -11490,6 +11509,17 @@ mod tests {
     }
 
     #[test]
+    fn optional_uploads_leave_room_for_the_game_and_inflight_images() {
+        use super::optional_upload_room;
+        assert_eq!(optional_upload_room(None, 1), usize::MAX);
+        assert_eq!(optional_upload_room(Some((0, 0)), 1), usize::MAX);
+        assert_eq!(optional_upload_room(Some((300, 1000)), 200), 400);
+        assert_eq!(optional_upload_room(Some((990, 1000)), 20), 0);
+        assert_eq!(optional_upload_room(Some((1100, 1000)), 20), 0);
+        assert_eq!(optional_upload_room(Some((7 << 30, 8 << 30)), 128 << 20), 640 << 20);
+    }
+
+    #[test]
     fn hd_copies_may_take_half_the_cards_own_memory_or_the_figure_set() {
         use super::hd_memory_cap;
         const GIB: u64 = 1 << 30;
@@ -11500,7 +11530,8 @@ mod tests {
         let phone = [(8 * GIB, true)];
         assert_eq!(hd_memory_cap(&phone, Some(4 * GIB), None), GIB as usize);
         assert_eq!(hd_memory_cap(&phone, Some(100 * GIB), None), (4 * GIB) as usize);
-        assert_eq!(hd_memory_cap(&phone, Some(200 << 20), None), 256 << 20);
+        assert_eq!(hd_memory_cap(&phone, Some(200 << 20), None), 50 << 20);
+        assert_eq!(hd_memory_cap(&phone, Some(0), None), 0);
         assert_eq!(hd_memory_cap(&phone, Some(200 << 20), Some("512")), 512 << 20);
         assert_eq!(hd_memory_cap(&card, None, Some(" 1024 ")), (GIB) as usize);
         assert_eq!(hd_memory_cap(&card, None, Some("lots")), (4 * GIB) as usize);

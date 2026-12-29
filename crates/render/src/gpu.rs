@@ -1067,6 +1067,8 @@ pub struct Gpu {
     pub device: ash::Device,
     pub queue: vk::Queue,
     pub queue_family: u32,
+    present_family: u32,
+    present_queue: vk::Queue,
     pub swapchain_fn: ash::khr::swapchain::Device,
     /// `vkDeviceWaitIdle` through the kit's `vkGetDeviceProcAddr` (Streamline's, whose frame
     /// generation presents from a thread of its own and waits for it there), while the kit runs.
@@ -1201,6 +1203,39 @@ fn only_adapters_with_both_display_extensions_are_eligible() {
     assert_eq!(missing_display_extension(&[swap]), Some(ash::khr::push_descriptor::NAME));
     assert_eq!(missing_display_extension(&[push]), Some(ash::khr::swapchain::NAME));
     assert_eq!(missing_display_extension(&[swap, push]), None);
+}
+
+/// Prefer a combined queue, falling back to separate families only when the
+/// ordinary swapchain can share its images between them.
+fn display_families(families: &[vk::QueueFamilyProperties], present: impl Fn(u32) -> bool, separate: bool) -> Option<(u32, u32)> {
+    let mut draw = None;
+    let mut show = None;
+    for (i, family) in families.iter().enumerate().filter(|(_, f)| f.queue_count > 0) {
+        let i = i as u32;
+        let graphics = family.queue_flags.contains(vk::QueueFlags::GRAPHICS);
+        if graphics {
+            draw.get_or_insert(i);
+        }
+        if (graphics || separate) && present(i) {
+            if graphics {
+                return Some((i, i));
+            }
+            show.get_or_insert(i);
+        }
+    }
+    draw.zip(show)
+}
+
+#[test]
+fn split_presentation_requires_two_real_queues_and_prefers_a_combined_one() {
+    let graphics = vk::QueueFamilyProperties::default().queue_count(1).queue_flags(vk::QueueFlags::GRAPHICS);
+    let display = vk::QueueFamilyProperties::default().queue_count(1);
+    let families = [display, graphics, graphics];
+    assert_eq!(display_families(&families, |i| i == 0, true), Some((1, 0)));
+    assert_eq!(display_families(&families, |i| i == 0, false), None);
+    assert_eq!(display_families(&families, |i| i != 1, true), Some((2, 2)));
+    assert_eq!(display_families(&[display, graphics.queue_count(0)], |_| true, true), None);
+    assert_eq!(display_families(&families, |_| false, true), None);
 }
 
 fn no_present_device(vr: bool, listed: usize, compatible: bool) -> &'static str {
@@ -1621,12 +1656,12 @@ impl Gpu {
             None => unsafe { instance.enumerate_physical_devices() }.map_err(vk_err("list GPUs"))?,
         };
         sb4_perf::milestone("window surface made, graphics cards listed");
-        let mut best: Option<(vk::PhysicalDevice, u32, i32)> = None;
+        let mut best: Option<(vk::PhysicalDevice, u32, u32, i32)> = None;
         let mut exts = Vec::new();
         let mut unavailable = None;
         let mut device_names = Vec::new();
         let mut compatible = false;
-        'adapters: for &pd in &devices {
+        for &pd in &devices {
             let props = unsafe { instance.get_physical_device_properties(pd) };
             let name = unsafe { CStr::from_ptr(props.device_name.as_ptr()) }.to_string_lossy();
             if props.api_version < vk::API_VERSION_1_3 {
@@ -1634,52 +1669,57 @@ impl Gpu {
                 continue;
             }
             compatible = true;
-            let mut can_present = false;
             let families = unsafe { instance.get_physical_device_queue_family_properties(pd) };
-            for (i, f) in families.iter().enumerate() {
-                if !f.queue_flags.contains(vk::QueueFlags::GRAPHICS) {
+            let present = |i| unsafe { surface_fn.get_physical_device_surface_support(pd, i, surface) }.unwrap_or_else(|err| {
+                eprintln!("[render] {name}: surface query for queue {i} failed ({err:?})");
+                false
+            });
+            // XR and a kit that owns presentation both expect a combined queue.
+            let separate = host.is_none() && !kit.is_some_and(|k| k.takes_latency());
+            let Some((draw, show)) = display_families(&families, present, separate) else {
+                eprintln!("[render] {name}: no usable graphics and display queue pair");
+                continue;
+            };
+            let available = match unsafe { instance.enumerate_device_extension_properties(pd) } {
+                Ok(list) => list,
+                Err(err) => {
+                    let message = format!("{name}: cannot list Vulkan device extensions ({err:?})");
+                    eprintln!("[render] {message}");
+                    unavailable = Some(message);
                     continue;
                 }
-                let present = unsafe { surface_fn.get_physical_device_surface_support(pd, i as u32, surface) }.unwrap_or_else(|err| {
-                    eprintln!("[render] {name}: surface query for queue {i} failed ({err:?})");
-                    false
-                });
-                if present {
-                    // Check before scoring. A preferred but unusable adapter
-                    // must not hide a second adapter that can draw this window.
-                    let available = match unsafe { instance.enumerate_device_extension_properties(pd) } {
-                        Ok(list) => list,
-                        Err(err) => {
-                            let message = format!("{name}: cannot list Vulkan device extensions ({err:?})");
-                            eprintln!("[render] {message}");
-                            unavailable = Some(message);
-                            continue 'adapters;
-                        }
-                    };
-                    if let Some(missing) = missing_display_extension(&available) {
-                        let message = format!("{name} lacks the Vulkan extension {}", missing.to_string_lossy());
-                        eprintln!("[render] {message}");
-                        unavailable = Some(message);
-                        continue 'adapters;
-                    }
-                    can_present = true;
-                    let score = pick_score(props.device_type, &name, wanted);
-                    if best.is_none_or(|b| score > b.2) {
-                        best = Some((pd, i as u32, score));
-                        exts = available;
-                    }
-                    break;
-                }
+            };
+            if let Some(missing) = missing_display_extension(&available) {
+                let message = format!("{name} lacks the Vulkan extension {}", missing.to_string_lossy());
+                eprintln!("[render] {message}");
+                unavailable = Some(message);
+                continue;
             }
-            if !can_present {
-                eprintln!("[render] {name}: no graphics queue can present to the current window");
-            } else if !device_names.iter().any(|known| known == name.as_ref()) {
+            let mut v13 = vk::PhysicalDeviceVulkan13Features::default();
+            let mut found = vk::PhysicalDeviceFeatures2::default().push_next(&mut v13);
+            unsafe { instance.get_physical_device_features2(pd, &mut found) };
+            if v13.dynamic_rendering == vk::FALSE || v13.synchronization2 == vk::FALSE {
+                let message = format!("{name} needs Vulkan dynamic rendering and synchronization2");
+                eprintln!("[render] {message}");
+                unavailable = Some(message);
+                continue;
+            }
+            let score = pick_score(props.device_type, &name, wanted);
+            if best.is_none_or(|b| score > b.3) {
+                best = Some((pd, draw, show, score));
+                exts = available;
+            }
+            if !device_names.iter().any(|known| known == name.as_ref()) {
                 device_names.push(name.into_owned());
             }
         }
-        let (physical, queue_family, _) = best.ok_or_else(|| {
+        let (physical, queue_family, present_family, _) = best.ok_or_else(|| {
             unavailable.unwrap_or_else(|| no_present_device(host.is_some(), devices.len(), compatible).to_owned())
         })?;
+        let separate = queue_family != present_family;
+        if separate {
+            eprintln!("[render] drawing on queue family {queue_family}, presenting on {present_family}");
+        }
         let timestamp_bits = unsafe { instance.get_physical_device_queue_family_properties(physical) }
             .get(queue_family as usize)
             .map_or(0, |f| f.timestamp_valid_bits);
@@ -1819,7 +1859,7 @@ impl Gpu {
         let mut features13 = vk::PhysicalDeviceVulkan13Features::default().dynamic_rendering(true).synchronization2(true);
         // The game's queue, FSR frame generation's two where asked for and the card has them, and
         // the kit's.
-        let fg_picked = if fg_queues && host.is_none() {
+        let fg_picked = if fg_queues && !separate && host.is_none() {
             let presents = |f: u32| unsafe { surface_fn.get_physical_device_surface_support(physical, f, surface) }.unwrap_or(false);
             let picked = frame_generation_queues(&families, queue_family, presents);
             if picked.is_none() {
@@ -1837,13 +1877,13 @@ impl Gpu {
             Ok("1") => true,
             _ => cfg!(windows) && props.vendor_id == 0x1002,
         };
-        let apart = (evenly && fg_picked.is_none() && host.is_none())
+        let apart = (evenly && !separate && fg_picked.is_none() && host.is_none())
             .then(|| {
                 let presents = |f: u32| unsafe { surface_fn.get_physical_device_surface_support(physical, f, surface) }.unwrap_or(false);
                 frame_generation_queues(&families, queue_family, presents).map(|[present, _]| present)
             })
             .flatten();
-        let beside: Vec<(u32, u32)> = fg_picked.into_iter().flatten().chain(apart).collect();
+        let beside: Vec<(u32, u32)> = fg_picked.into_iter().flatten().chain(apart).chain(separate.then_some((present_family, 0))).collect();
         let (wanted_queues, kit_places) = plan_queues(&families, queue_family, &beside, kit_queues);
         if kit_places.is_none() {
             eprintln!("[render] {device_name} has too few queues for the {:?} the upscaler's kit asks for", kit_queues);
@@ -2034,6 +2074,7 @@ impl Gpu {
         }
         std::mem::forget(unmade);
         let queue = unsafe { device.get_device_queue(queue_family, 0) };
+        let present_queue = unsafe { device.get_device_queue(present_family, 0) };
         let fg_queues = fg_picked.map(|[present, acquire]| {
             let get = |(f, q): (u32, u32)| (f, unsafe { device.get_device_queue(f, q) });
             crate::kits::ffx::Queues { game: (queue_family, queue), present: get(present), acquire: get(acquire), compute: None }
@@ -2064,7 +2105,7 @@ impl Gpu {
             let through = unsafe { ash::Entry::from_static_fn(ash::StaticFn { get_instance_proc_addr: gipa }) };
             let fns = (through.clone(), ash::khr::surface::Instance::new(&through, &instance));
             match window.make_surface(&through, &instance) {
-                Ok(made) => match unsafe { surface_fn.get_physical_device_surface_support(physical, queue_family, made) } {
+                Ok(made) => match unsafe { surface_fn.get_physical_device_surface_support(physical, present_family, made) } {
                     Ok(true) => {
                         unsafe { surface_fn.destroy_surface(surface, None) };
                         surface = made;
@@ -2136,6 +2177,8 @@ impl Gpu {
             device,
             queue,
             queue_family,
+            present_family,
+            present_queue,
             swapchain_fn,
             kit_wait_idle,
             kit_running: kit.filter(|_| kit_ready).and_then(|needs| needs.running()).unwrap_or_else(|| std::sync::Arc::new(std::sync::atomic::AtomicBool::new(true))),
@@ -2190,7 +2233,7 @@ impl Gpu {
         self.surface = vk::SurfaceKHR::null();
         let entry = self.kit_surface.as_ref().filter(|_| self.kit_runs()).map_or(&self._entry, |(entry, _)| entry);
         self.surface = self.window.make_surface(entry, &self.instance)?;
-        match unsafe { self.surface_fn.get_physical_device_surface_support(self.physical, self.queue_family, self.surface) } {
+        match unsafe { self.surface_fn.get_physical_device_surface_support(self.physical, self.present_family, self.surface) } {
             Ok(true) => Ok(()),
             Ok(false) => Err("the GPU can no longer draw to this window".into()),
             Err(e) => Err(vk_err("read surface support")(e).into()),
@@ -2380,7 +2423,7 @@ impl Gpu {
             .filter(|_| !through_fsr && reflex.is_none() && !just_in_time && matches!(mode, vk::PresentModeKHR::IMMEDIATE | vk::PresentModeKHR::MAILBOX));
         let least = caps.min_image_count + if presenter.is_some() { crate::presenter::EXTRA_IMAGES } else { 0 };
         let count = swapchain_image_count(least, caps.max_image_count, just_in_time);
-        let families = [self.queue_family, presenter.map_or(self.queue_family, |p| p.family)];
+        let families = [self.queue_family, presenter.map_or(self.present_family, |p| p.family)];
         // Covering the whole monitor, the window stays one the desktop composes: a driver taking
         // the screen for itself (exclusive fullscreen) blacks it out for a moment and stalls each
         // time the game goes to the background and back. A framed window is left to the driver:
@@ -2574,7 +2617,7 @@ impl Gpu {
             None => match (self.presenter.as_ref().filter(|_| sc.apart), apart) {
                 (Some(presenter), Some(apart)) => presenter.hand(self.queue, sc.handle, index, sc.rendered[index as usize], apart),
                 (Some(presenter), None) => presenter.at_once(self.queue, info),
-                (None, _) => unsafe { self.swapchain_fn.queue_present(self.queue, info) },
+                (None, _) => unsafe { self.swapchain_fn.queue_present(self.present_queue, info) },
             }
             .map(|suboptimal| suboptimal && !sc.turned_by_compositor),
         }

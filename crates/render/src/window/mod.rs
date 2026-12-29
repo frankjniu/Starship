@@ -1378,7 +1378,6 @@ const MAX_PERIOD: f64 = 1.0 / 20.0;
 
 /// How often a graphics device lost as the game starts is asked for again, and what Vulkan says then.
 const DEVICE_TRIES: usize = 4;
-const DEVICE_LOST: &str = "device has been lost";
 
 /// With vsync, frames are capped this much above the refresh rate.
 const VSYNC_MARGIN: f64 = 1.02;
@@ -1576,7 +1575,7 @@ fn shutdown(code: i32) -> ! {
 }
 
 fn fail(message: String) -> ! {
-    if message.contains("device has been lost") {
+    if sb4_hd::device_lost(&message) {
         eprintln!("error: the graphics card was reset, or its driver was replaced, while the game ran: start the game again");
     }
     eprintln!("error: {message}");
@@ -2808,7 +2807,7 @@ fn finish_create(
         let mut made = new_renderer(host);
         for _ in 0..DEVICE_TRIES {
             let Err(e) = &made else { break };
-            if !e.contains(DEVICE_LOST) {
+            if !sb4_hd::device_lost(e) {
                 break;
             }
             eprintln!("[render] {e}: trying again");
