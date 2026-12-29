@@ -1219,8 +1219,15 @@ mod fault {
         (pc as usize, sp as usize, Some(error & 2 != 0))
     }
 
-    /// Linux on x86-64: from the thread's saved registers; the page fault's error code says a
-    /// write in its second bit.
+    /// Bit 1 of the x86 page fault error code distinguishes writes from reads.
+    /// Other traps have different error codes. WSL 1 supplies zero for both
+    /// registers even on a write, so report the address without guessing.
+    #[cfg(all(target_os = "linux", target_arch = "x86_64"))]
+    pub(super) fn page_fault_write(trap: usize, error: usize) -> Option<bool> {
+        (trap == 14).then_some(error & 2 != 0)
+    }
+
+    /// Linux on x86-64, from the thread's saved registers.
     #[cfg(all(target_os = "linux", target_arch = "x86_64"))]
     unsafe fn registers(context: *mut c_void) -> (usize, usize, Option<bool>) {
         if context.is_null() {
@@ -1228,7 +1235,7 @@ mod fault {
         }
         let state = unsafe { &(*(context as *const libc::ucontext_t)).uc_mcontext };
         let register = |r: libc::c_int| state.gregs[r as usize] as usize;
-        (register(libc::REG_RIP), register(libc::REG_RSP), Some(register(libc::REG_ERR) & 2 != 0))
+        (register(libc::REG_RIP), register(libc::REG_RSP), page_fault_write(register(libc::REG_TRAPNO), register(libc::REG_ERR)))
     }
 
     /// Android on arm64: from the thread's saved registers; a data abort's syndrome, which says
@@ -1646,6 +1653,15 @@ mod tests {
         unreachable!("the read should have faulted");
     }
 
+    #[cfg(all(target_os = "linux", target_arch = "x86_64"))]
+    #[test]
+    fn only_a_page_fault_has_a_read_or_write_error_bit() {
+        assert_eq!(fault::page_fault_write(14, 4), Some(false));
+        assert_eq!(fault::page_fault_write(14, 7), Some(true));
+        assert_eq!(fault::page_fault_write(0, 0), None);
+        assert_eq!(fault::page_fault_write(13, 2), None);
+    }
+
     #[cfg(unix)]
     #[test]
     fn a_fault_leaves_a_report_and_ends_the_program() {
@@ -1658,7 +1674,11 @@ mod tests {
         assert!(matches!(status.signal(), Some(libc::SIGSEGV | libc::SIGBUS)), "{status:?}");
         assert!(text.starts_with("FaceShip crash report"), "{text}");
         assert!(text.contains("guest physical address 0x02000000, outside the console's memory"), "{text}");
-        assert!(text.contains("reading"), "{text}");
+        // WSL 1 emulates Linux signals without the page fault registers.
+        let wsl1 = cfg!(all(target_os = "linux", target_arch = "x86_64"))
+            && std::fs::read_to_string("/proc/sys/kernel/osrelease").is_ok_and(|r| r.trim().ends_with("-Microsoft"));
+        let read = if wsl1 { "touching" } else { "reading" };
+        assert!(text.contains(&format!("{read} guest physical address 0x02000000")), "{text}");
         // The log the child's messages went to is read back, on the systems that can.
         #[cfg(any(target_os = "macos", target_os = "linux", target_os = "android"))]
         assert!(text.contains("  [crash] guest read of physical 0x02000000"), "{text}");
@@ -1671,7 +1691,8 @@ mod tests {
         let (status, text) = fail_in_a_child("locked");
         assert!(began.elapsed() < WAIT, "the report was waited for in vain");
         assert_eq!(status.signal(), Some(libc::SIGSEGV), "{status:?}");
-        assert!(text.contains("writing host address 0x0") && text.contains("on the thread \"holds-nothing\""), "{text}");
+        let write = if wsl1 { "touching" } else { "writing" };
+        assert!(text.contains(&format!("{write} host address 0x0")) && text.contains("on the thread \"holds-nothing\""), "{text}");
     }
 
     #[test]
