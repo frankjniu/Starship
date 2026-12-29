@@ -133,7 +133,7 @@ impl Wii {
             Action::DpadUp => Wii::DpadUp,
             Action::DpadDown => Wii::DpadDown,
             Action::DpadLeft | Action::DpadRight => Wii::Dpad,
-            Action::Shake => Wii::Remote,
+            Action::Shake | Action::CenterPointer => Wii::Remote,
         }
     }
 

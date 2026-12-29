@@ -333,7 +333,7 @@ impl VrPad {
             (Action::StickUp | Action::StickDown | Action::StickLeft | Action::StickRight, _) => VrInput::Push(Left, way(action)),
             (Action::DpadUp | Action::DpadDown | Action::DpadLeft | Action::DpadRight, _) => VrInput::Push(Right, way(action)),
             // The left stick's click is fast-forward; the game does not use 2.
-            (Action::Two, _) => return None,
+            (Action::Two | Action::CenterPointer, _) => return None,
             // A wand's right trackpad click is A, and its left hand has no button for minus.
             (Action::One | Action::Minus, Wand) => return None,
             (Action::One, _) => VrInput::StickClick(Right),
@@ -582,10 +582,11 @@ pub enum Action {
     DpadLeft,
     DpadRight,
     Shake,
+    CenterPointer,
 }
 
 impl Action {
-    pub const COUNT: usize = 17;
+    pub const COUNT: usize = 18;
 
     /// Every action, in the order the settings file lists them.
     pub const ALL: [Action; Action::COUNT] = [
@@ -606,6 +607,7 @@ impl Action {
         Action::DpadLeft,
         Action::DpadRight,
         Action::Shake,
+        Action::CenterPointer,
     ];
 
     pub fn index(self) -> usize {
@@ -632,6 +634,7 @@ impl Action {
             Action::DpadLeft => "dpad_left",
             Action::DpadRight => "dpad_right",
             Action::Shake => "shake",
+            Action::CenterPointer => "center_pointer",
         }
     }
 
@@ -659,6 +662,7 @@ impl Action {
             Action::DpadLeft => "Camera Left",
             Action::DpadRight => "Camera Right",
             Action::Shake => "Spin",
+            Action::CenterPointer => "Center Pointer",
         }
     }
 
@@ -682,6 +686,7 @@ impl Action {
             Action::DpadLeft => "D-Pad Left",
             Action::DpadRight => "D-Pad Right",
             Action::Shake => "Shake",
+            Action::CenterPointer => "Center Pointer",
         }
     }
 }
@@ -1178,6 +1183,10 @@ mod tests {
         let kb = default_keyboard();
         let pad = default_gamepad();
         for action in Action::ALL {
+            if action == Action::CenterPointer {
+                assert!(kb.shown(action).is_none() && pad.shown(action).is_none());
+                continue;
+            }
             assert!(kb.get(action).is_some(), "{action:?} has no key");
             // The 1 and 2 buttons do nothing with one player; the pad leaves them to the player,
             // and − too, which pauses as + does (View opens the port's menu).

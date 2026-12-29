@@ -1209,7 +1209,23 @@ impl Host {
             x * x + y * y > STICK_TAKES_POINTER * STICK_TAKES_POINTER
         });
         let moved_by_pad = self.moved_by_pad(felt);
-        let pushed = pushed || moved_by_pad.1;
+        // An explicit binding replaces the old unassigned right-stick click shortcut.
+        // Keep the shortcut for existing layouts, including those that give R3 to fast-forward.
+        let center = Action::CenterPointer;
+        let by_pad = pad.is_some_and(|p| {
+            if self.settings.gamepad.shown(center).is_none() {
+                p.button(PadButton::RightThumb) && !self.bound(GamepadBind::Button(PadButton::RightThumb))
+            } else {
+                self.settings.gamepad.both(center).into_iter().flatten()
+                    .any(|b| gamepad_value(p, Some(b), &self.settings) >= self.settings.trigger_threshold)
+            }
+        });
+        let by_key = self.settings.keyboard.both(center).into_iter().flatten().any(|b| {
+            let reserved = menu_pick() && matches!(b, InputBind::Mouse(MouseButton::Left | MouseButton::Right));
+            !reserved && keyboard_value(&self.desk, Some(b), !mouse_is_second) > 0.5
+        });
+        let recenter = by_pad || by_key;
+        let pushed = pushed || moved_by_pad.1 || recenter;
         let far = |a: [f32; 2], b: [f32; 2]| (a[0] - b[0]).abs().max((a[1] - b[1]).abs()) > CURSOR_MOVED;
         let moved = match (self.desk.cursor, self.cursor_seen) {
             (Some(now), Some(before)) => far(now, before),
@@ -1245,8 +1261,7 @@ impl Host {
         let by = moved_by_pad.0;
         self.stick_pointer[0] = (self.stick_pointer[0] + speed[0] * s + by[0]).clamp(-1.0, 1.0);
         self.stick_pointer[1] = (self.stick_pointer[1] + speed[1] * s + by[1]).clamp(-1.0, 1.0);
-        // The right stick's click puts the pointer back in the middle, unless it is bound.
-        if pad.is_some_and(|p| p.button(PadButton::RightThumb)) && !self.bound(GamepadBind::Button(PadButton::RightThumb)) {
+        if recenter {
             self.stick_pointer = [0.0, 0.0];
         }
         Some(self.stick_pointer)
@@ -2728,6 +2743,27 @@ mod tests {
         h.desk.tapped_keys[Key::Enter as usize] = true;
         h.menu_read();
         assert!(h.desk.key(Key::Enter));
+    }
+
+    #[test]
+    fn a_pointer_binding_replaces_the_click_and_can_take_over_from_the_mouse() {
+        let mut h = Host::new();
+        let mut pad = Pad::default();
+        h.settings.pointer_source = PointerSource::Auto;
+        h.desk.cursor = Some([0.25, 0.75]);
+        h.pointing = Pointing::Mouse;
+        h.settings.gamepad.assign_slot(Action::CenterPointer, sb4_settings::Slot::Alt, GamepadBind::Button(PadButton::North));
+        pad.set_button(PadButton::RightThumb, true);
+        assert_eq!(h.point(Some(&pad), Felt::default(), 0.0), h.desk.cursor);
+        pad.set_button(PadButton::North, true);
+        assert_eq!(h.point(Some(&pad), Felt::default(), 0.0), Some([0.0, 0.0]));
+        h.settings.pointer_source = PointerSource::Mouse;
+        assert_eq!(h.point(Some(&pad), Felt::default(), 0.0), h.desk.cursor);
+        h.settings.pointer_source = PointerSource::RightStick;
+        h.settings.keyboard.assign(Action::CenterPointer, InputBind::Key(Key::KeyJ));
+        h.stick_pointer = [0.6, -0.4];
+        h.desk.keys[Key::KeyJ as usize] = true;
+        assert_eq!(h.point(None, Felt::default(), 0.0), Some([0.0, 0.0]));
     }
 
     #[test]

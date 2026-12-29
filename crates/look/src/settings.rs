@@ -816,7 +816,7 @@ fn capture_fast_forward(
 /// which pauses the game as well.
 fn needs_an_input(action: Action, unbound: &dyn Fn(Action) -> bool) -> bool {
     match action {
-        Action::One | Action::Two => false,
+        Action::One | Action::Two | Action::CenterPointer => false,
         Action::Minus => unbound(Action::Plus),
         _ => true,
     }

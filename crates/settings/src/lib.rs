@@ -3159,7 +3159,7 @@ mod tests {
         assert_eq!(s.vr.eye_resolution, EyeResolution::Auto);
         for action in Action::ALL {
             assert!(
-                s.input.keyboard.get(action).is_some(),
+                action == Action::CenterPointer || s.input.keyboard.get(action).is_some(),
                 "no default keyboard binding for {action:?}"
             );
         }
@@ -3737,7 +3737,7 @@ mod tests {
         assert_eq!(VrPad::detect("/interaction_profiles/somebody/new_controller"), VrPad::Touch);
         // Touch and Index do everything but 2: the left stick's click is fast-forward.
         for kind in [VrPad::Touch, VrPad::Index] {
-            assert!(Action::ALL.iter().all(|&a| kind.shown(a).is_some() == (a != Action::Two)), "{kind:?}");
+            assert!(Action::ALL.iter().all(|&a| kind.shown(a).is_some() == !matches!(a, Action::Two | Action::CenterPointer)), "{kind:?}");
             assert_eq!(kind.shown(Action::Shake), Some(VrInput::Secondary(Hand::Right)));
             assert_eq!(kind.menu(false), VrInput::Secondary(Hand::Right));
         }
